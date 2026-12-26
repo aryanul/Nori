@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useCanvasStore } from "@/store/canvas-store";
 import { useCopilotStore } from "@/store/copilot-store";
 import { secondaryButton } from "@/components/ui/Dialog";
+import { useSmoothText } from "@/hooks/use-smooth-text";
 import { cn } from "@/lib/cn";
 import { isActive, type ChatEntry } from "@/lib/copilot/protocol";
 import { Markdown } from "./Markdown";
@@ -71,10 +72,11 @@ function Panel() {
   useEffect(() => inputRef.current?.focus(), []);
 
   // Follow the reply as it streams, unless the user scrolled up to read.
-  useEffect(() => {
+  const follow = useCallback(() => {
     const list = listRef.current;
     if (list && pinned.current) list.scrollTop = list.scrollHeight;
-  }, [entries, sending]);
+  }, []);
+  useEffect(follow, [follow, entries, sending]);
 
   const submit = (text: string) => {
     if (!text.trim()) return;
@@ -177,6 +179,7 @@ function Panel() {
                 onStop={!readOnly || e.authorId === myId ? () => stop(e.id) : undefined}
                 onUndo={readOnly ? undefined : () => undoRun(e.id)}
                 onMemory={() => setMemoryOpen(true)}
+                onGrow={follow}
               />
             ))}
             {sending.map((p) => (
@@ -287,6 +290,7 @@ function Entry({
   onStop,
   onUndo,
   onMemory,
+  onGrow,
 }: {
   entry: ChatEntry;
   mine: boolean;
@@ -295,11 +299,16 @@ function Entry({
   onStop?: () => void;
   onUndo?: () => void;
   onMemory: () => void;
+  /** The reply got longer on screen. */
+  onGrow: () => void;
 }) {
   const nodes = useCanvasStore((s) => s.nodes);
   const fitToNodes = useCanvasStore((s) => s.fitToNodes);
   const items = (entry.touched ?? []).filter((id) => nodes[id]);
   const running = entry.status === "running";
+  const reply = useSmoothText(entry.reply, isActive(entry));
+  const typing = reply.length < entry.reply.length;
+  useEffect(onGrow, [onGrow, reply, typing]);
   const thinking = running && !entry.steps.some((s) => s.status === "running");
   return (
     <article className="space-y-2.5">
@@ -350,7 +359,7 @@ function Entry({
         </ul>
       )}
 
-      {entry.reply.trim() && <Markdown text={entry.reply} streaming={running} />}
+      {reply.trim() && <Markdown text={reply} streaming={running || typing} />}
       {(isActive(entry) || entry.status === "stopped") && (
         <div className="flex items-center justify-between gap-3 text-[12px] text-[var(--ink-3)]">
           <p className={cn(running && "motion-safe:animate-pulse")}>
@@ -379,7 +388,7 @@ function Entry({
           {entry.error}
         </p>
       )}
-      {(entry.remembered?.length > 0 || entry.memoryError) && (
+      {!typing && (entry.remembered?.length > 0 || entry.memoryError) && (
         <div className="text-[11px] leading-relaxed text-[var(--ink-3)]">
           {entry.memoryError ?? (
             <button
@@ -392,7 +401,7 @@ function Entry({
           )}
         </div>
       )}
-      {!isActive(entry) && (items.length > 0 || (entry.undo && onUndo)) && (
+      {!isActive(entry) && !typing && (items.length > 0 || (entry.undo && onUndo)) && (
         <div className="flex gap-2">
           {items.length > 0 && !entry.undone && (
             <button type="button" onClick={() => fitToNodes(items)} className={secondaryButton}>

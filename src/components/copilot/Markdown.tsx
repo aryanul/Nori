@@ -15,7 +15,6 @@ export const Markdown = memo(function Markdown({
 }) {
   return (
     <Streamdown
-      animated
       isAnimating={streaming}
       controls={false}
       skipHtml
