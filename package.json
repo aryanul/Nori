@@ -9,10 +9,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test src/lib/ai/*.test.ts src/lib/copilot/*.test.ts"
+    "test": "tsx --test src/lib/ai/*.test.ts src/lib/copilot/*.test.ts src/lib/canvas/*.test.ts"
   },
   "dependencies": {
     "@auth/mongodb-adapter": "^3.11.2",
+    "@dagrejs/dagre": "^3.1.5",
     "@google/genai": "^1.52.0",
     "@hocuspocus/provider": "^4.0.0",
     "@hocuspocus/server": "^4.0.0",

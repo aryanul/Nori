@@ -1,6 +1,8 @@
 /** Pure geometry for the copilot. Models are bad at coordinates, so they pick a
  *  layout by name and this file decides where things go. */
 
+import { graphlib, layout as runDagre } from "@dagrejs/dagre";
+
 export type Box = { x: number; y: number; width: number; height: number };
 export type Block = { id: string; width: number; height: number };
 export type Edge = { from: string; to: string };
@@ -58,78 +60,95 @@ function line(blocks: Block[], axis: "x" | "y", gap: number): Positions {
   return out;
 }
 
-function grid(blocks: Block[]): Positions {
+function grid(blocks: Block[], gap = GAP): Positions {
   const cols = Math.ceil(Math.sqrt(blocks.length));
-  const colWidth = Math.max(...blocks.map((b) => b.width)) + GAP;
+  const colWidth = Math.max(...blocks.map((b) => b.width)) + gap;
   const out: Positions = {};
   let y = 0;
   for (let i = 0; i < blocks.length; i += cols) {
     const row = blocks.slice(i, i + cols);
     row.forEach((b, col) => (out[b.id] = { x: col * colWidth, y }));
-    y += Math.max(...row.map((b) => b.height)) + GAP;
+    y += Math.max(...row.map((b) => b.height)) + gap;
   }
   return out;
 }
 
-/** Layered layout: each block sits one layer past its deepest predecessor. */
+/** A grid where linked blocks stay together, each group as a diagram of its own. */
+function groups(blocks: Block[], edges: Edge[]): Positions {
+  if (edges.length === 0) return grid(blocks);
+  const seen = new Set<string>();
+  const parts: (Block & { positions: Positions })[] = [];
+  for (const b of blocks) {
+    if (seen.has(b.id)) continue;
+    const ids = new Set([b.id]);
+    for (const id of ids) {
+      for (const e of edges) {
+        if (e.from === id) ids.add(e.to);
+        if (e.to === id) ids.add(e.from);
+      }
+    }
+    ids.forEach((id) => seen.add(id));
+    const inside = edges.filter((e) => ids.has(e.from));
+    // One item pointing at most of the others, and no loops: a hub.
+    const fanOut = Math.max(0, ...[...ids].map((id) => inside.filter((e) => e.from === id).length));
+    const hub = fanOut >= 3 && fanOut * 2 >= ids.size - 1 && inside.length === ids.size - 1;
+    const members = blocks.filter((m) => ids.has(m.id));
+    parts.push({ id: b.id, ...arrange(members, inside, hub ? "mindmap" : "flow_down") });
+  }
+  const at = grid(parts, 80);
+  return Object.fromEntries(
+    parts.flatMap((part) =>
+      Object.entries(part.positions).map(([id, p]) => [
+        id,
+        { x: at[part.id].x + p.x, y: at[part.id].y + p.y },
+      ]),
+    ),
+  );
+}
+
+/** Layered layout. Dagre orders each layer to keep arrows from crossing and
+ *  leaves a lane open for the ones that skip a layer. */
 function flow(blocks: Block[], edges: Edge[], down: boolean): Positions {
-  const next = new Map<string, string[]>(blocks.map((b) => [b.id, []]));
-  for (const e of edges) next.get(e.from)?.push(e.to);
-
-  // Drop edges that close a cycle; what remains is a DAG.
-  const state = new Map<string, "open" | "done">();
-  const order: string[] = [];
-  const forward: Edge[] = [];
-  const visit = (id: string) => {
-    state.set(id, "open");
-    for (const to of next.get(id) ?? []) {
-      if (state.get(to) === "open") continue;
-      forward.push({ from: id, to });
-      if (!state.has(to)) visit(to);
-    }
-    state.set(id, "done");
-    order.unshift(id);
-  };
-  for (const b of blocks) if (!state.has(b.id)) visit(b.id);
-
-  const depth = new Map<string, number>(blocks.map((b) => [b.id, 0]));
-  for (const id of order) {
-    for (const e of forward) {
-      if (e.from !== id) continue;
-      depth.set(e.to, Math.max(depth.get(e.to)!, depth.get(id)! + 1));
-    }
+  const g = new graphlib.Graph();
+  g.setGraph({ rankdir: down ? "TB" : "LR", nodesep: 48, edgesep: 32, ranksep: LAYER_GAP });
+  g.setDefaultEdgeLabel(() => ({}));
+  for (const { id, width, height } of blocks) g.setNode(id, { width, height });
+  for (const e of edges) g.setEdge(e.from, e.to);
+  runDagre(g);
+  const at = blocks.map((b) => ({ b, ...(g.node(b.id) as { x: number; y: number }) }));
+  // Dagre centres a layer. Line up the near edges instead, so arrows into it
+  // branch at the same height.
+  const edge = new Map<number, number>();
+  for (const { b, x, y } of at) {
+    const [mid, near] = down ? [y, y - b.height / 2] : [x, x - b.width / 2];
+    edge.set(mid, Math.min(near, edge.get(mid) ?? Infinity));
   }
+  return Object.fromEntries(
+    at.map(({ b, x, y }) => [
+      b.id,
+      down
+        ? { x: x - b.width / 2, y: edge.get(y)! }
+        : { x: edge.get(x)!, y: y - b.height / 2 },
+    ]),
+  );
+}
 
-  const layers: Block[][] = [];
-  for (const b of blocks) (layers[depth.get(b.id)!] ??= []).push(b);
-
-  const out: Positions = {};
-  const rank = new Map<string, number>();
-  let offset = 0;
-  for (const layer of layers) {
-    // Order by the average position of predecessors, to keep lines uncrossed.
-    const score = (b: Block) => {
-      const ranks = forward.filter((e) => e.to === b.id && rank.has(e.from));
-      if (ranks.length === 0) return 0.5;
-      return ranks.reduce((sum, e) => sum + rank.get(e.from)!, 0) / ranks.length;
-    };
-    const scored = layer.map((b) => ({ b, s: score(b) }));
-    const sorted = scored.sort((p, q) => p.s - q.s).map((p) => p.b);
-    sorted.forEach((b, i) => rank.set(b.id, (i + 0.5) / sorted.length));
-
-    const span =
-      sorted.reduce((sum, b) => sum + (down ? b.width : b.height), 0) +
-      GAP * (sorted.length - 1);
-    const thickness = Math.max(...sorted.map((b) => (down ? b.height : b.width)));
-    let cursor = -span / 2;
-    for (const b of sorted) {
-      const centred = offset + (thickness - (down ? b.height : b.width)) / 2;
-      out[b.id] = down ? { x: cursor, y: centred } : { x: centred, y: cursor };
-      cursor += (down ? b.width : b.height) + GAP;
-    }
-    offset += thickness + LAYER_GAP;
+/** The layout a connected diagram already has, so adding to it keeps its shape. */
+export function layoutOf(boxes: (Block & Box)[], edges: Edge[]): Layout | null {
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  let [down, right, left] = [0, 0, 0];
+  for (const e of edges) {
+    const [a, b] = [byId.get(e.from), byId.get(e.to)];
+    if (!a || !b) continue;
+    if (b.y >= a.y + a.height) down++;
+    else if (b.x >= a.x + a.width) right++;
+    else if (b.x + b.width <= a.x) left++;
   }
-  return out;
+  const sideways = right + left;
+  if (down + sideways === 0) return null;
+  if (down >= sideways) return "flow_down";
+  // Branches on both sides of a hub.
+  return left >= 2 && right >= 2 ? "mindmap" : "flow_right";
 }
 
 /** Root in the middle, branches fanning out left and right. */
@@ -246,7 +265,7 @@ export function arrange(
             ]),
           )
         : layout === "grid"
-          ? grid(blocks)
+          ? groups(blocks, inside)
           : flow(blocks, inside, layout === "flow_down");
 
   const box = boundsOf(blocks.map((b) => ({ ...b, ...raw[b.id] })));

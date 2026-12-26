@@ -13,6 +13,7 @@ import {
   boundsOf,
   contains,
   findSpot,
+  layoutOf,
   LAYOUTS,
   overlaps,
   stack,
@@ -152,13 +153,16 @@ export function childrenOf(frame: CanvasNode, nodes: Record<string, CanvasNode>)
 }
 
 function obstaclesAt(
-  { canvas, asker, placed }: ToolContext,
+  { canvas, asker, placed, anchor: middle }: ToolContext,
   anchor: { x: number; y: number },
   ignore: Set<string> = new Set(),
 ): Box[] {
   const point = { ...anchor, width: 0, height: 0 };
+  // Someone who picked a spot in a frame means inside it. The middle of their
+  // screen just happening to be in one doesn't count.
+  const picked = placed || anchor !== middle;
   const boxes: Box[] = Object.values(canvas().nodes).filter(
-    (n) => !ignore.has(n.id) && !(n.kind === "frame" && contains(n, point)),
+    (n) => !ignore.has(n.id) && !(picked && n.kind === "frame" && contains(n, point)),
   );
   if (asker && !placed) boxes.push(...teammateAreas(canvas(), asker.id));
   return boxes;
@@ -271,10 +275,63 @@ export function describeNode(
 
 const id = z.string().describe("Id of an existing item");
 
+/** Moves blocks to where a layout put them. Frames take their contents along. */
+function moveBlocks(
+  { blocks, owner }: { blocks: CanvasNode[]; owner: Map<string, string> },
+  origin: { x: number; y: number },
+  positions: Record<string, { x: number; y: number }>,
+  nodes: Record<string, CanvasNode>,
+): Record<string, Partial<CanvasNode>> {
+  const patch: Record<string, Partial<CanvasNode>> = {};
+  for (const b of blocks) {
+    const x = origin.x + positions[b.id].x;
+    const y = origin.y + positions[b.id].y;
+    patch[b.id] = { x, y };
+    for (const [kid, frame] of owner) {
+      if (frame !== b.id) continue;
+      patch[kid] = { x: nodes[kid].x + x - b.x, y: nodes[kid].y + y - b.y };
+    }
+  }
+  return patch;
+}
+
+/** The existing diagram that new arrows attach to, as movable blocks. Null when
+ *  there is none, or when part of it is a teammate's and so has to stay put. */
+function diagramAround({ canvas, asker }: ToolContext, added: Edge[]) {
+  const { nodes, connections } = canvas();
+  const owner = new Map<string, string>();
+  for (const f of Object.values(nodes)) {
+    for (const kid of childrenOf(f, nodes)) owner.set(kid.id, f.id);
+  }
+  const top = (i: string) => owner.get(i) ?? i;
+  const edges = Object.values(connections)
+    .filter((c) => nodes[c.fromNodeId] && nodes[c.toNodeId])
+    .map((c) => ({ from: top(c.fromNodeId), to: top(c.toNodeId) }));
+
+  const found = new Set(added.flatMap((e) => [e.from, e.to]).filter((i) => nodes[i]).map(top));
+  if (found.size === 0) return null;
+  for (const i of found) {
+    for (const e of edges) {
+      if (e.from === i) found.add(e.to);
+      if (e.to === i) found.add(e.from);
+    }
+  }
+  const inside = new Map([...owner].filter(([, frame]) => found.has(frame)));
+  const moving = new Set([...found, ...inside.keys()]);
+  if (asker && [...moving].some((i) => isTeammates(nodes[i], asker.id))) return null;
+  return {
+    blocks: [...found].map((i) => nodes[i]),
+    edges: edges.filter((e) => found.has(e.from) && found.has(e.to)),
+    owner: inside,
+    moving,
+    top,
+  };
+}
+
 const createItems = tool({
   writes: true,
   description:
-    "Add new items to the canvas, optionally connected with arrows. Positions and sizes are computed for you from `layout`. Build one diagram with one call so its layout is computed as a whole.",
+    "Add new items to the canvas, optionally connected with arrows. Positions and sizes are computed for you from `layout`. Connecting new items to an existing diagram lays the whole diagram out again in its current direction. Build one diagram with one call so its layout is computed as a whole.",
   schema: z.object({
     layout: z
       .enum(LAYOUTS)
@@ -413,21 +470,37 @@ const createItems = tool({
         from: topLevel.get(e.from) ?? e.from,
         to: topLevel.get(e.to) ?? e.to,
       }));
-      const block = arrange(blocks, lifted, args.layout);
+      // Adding to a diagram lays all of it out again, so the arrows stay clear.
+      const old = placed ? null : diagramAround(ctx, edges);
+      const all = old ? [...old.blocks, ...blocks] : blocks;
+      const links = old
+        ? [...old.edges, ...lifted.map((e) => ({ from: old.top(e.from), to: old.top(e.to) }))]
+        : lifted;
+      const layout = (old && layoutOf(old.blocks, old.edges)) ?? args.layout;
+      const linked = links.length > 0 && (layout === "grid" || layout === "row") && old;
+      const block = arrange(all, links, linked ? "flow_down" : layout);
       let centre = anchor;
       // A step added to a diagram belongs next to what it connects to.
       const joint = placed
         ? undefined
         : edges.flatMap((e) => [e.from, e.to]).find((i) => nodes[i]);
       const beside = args.near ?? joint;
-      if (beside) {
+      if (old) {
+        // Hold the diagram's first item still and let the rest settle around it.
+        const pin = old.blocks.reduce((a, b) => (b.y < a.y || (b.y === a.y && b.x < a.x) ? b : a));
+        centre = {
+          x: pin.x - block.positions[pin.id].x + block.width / 2,
+          y: pin.y - block.positions[pin.id].y + block.height / 2,
+        };
+      } else if (beside) {
         const n = getNode(canvas(), beside);
         centre =
           args.layout === "flow_down"
             ? { x: n.x + n.width / 2, y: n.y + n.height + 80 + block.height / 2 }
             : { x: n.x + n.width + 80 + block.width / 2, y: n.y + n.height / 2 };
       }
-      const origin = findSpot(block, centre, obstaclesAt(ctx, centre));
+      const origin = findSpot(block, centre, obstaclesAt(ctx, centre, old?.moving));
+      if (old) Object.assign(patch, moveBlocks(old, origin, block.positions, nodes));
       for (const b of blocks) {
         const node = created[b.id];
         node.x = origin.x + block.positions[b.id].x;
@@ -520,7 +593,7 @@ const updateItems = tool({
       .min(1)
       .max(100),
   }),
-  run({ updates }, { canvas }) {
+  run({ updates }, { canvas, asker }) {
     const { nodes, applyPatch } = canvas();
     const patch: Record<string, Partial<CanvasNode>> = {};
     for (const { id: nodeId, color, ...fields } of updates) {
@@ -555,6 +628,22 @@ const updateItems = tool({
       }
       patch[nodeId] = { ...patch[nodeId], ...change };
     }
+    // A card that outgrew its spot pushes down whatever is below it.
+    const now = (n: CanvasNode): CanvasNode => ({ ...n, ...patch[n.id] });
+    for (const { id: nodeId, x, y, height } of updates) {
+      const old = nodes[nodeId];
+      const grown = now(old);
+      const by = grown.height - old.height;
+      if (by <= 0 || height !== undefined || x !== undefined || y !== undefined) continue;
+      const below = Object.values(nodes)
+        .map(now)
+        .filter(
+          (n) =>
+            n.y >= grown.y + old.height && !(asker && isTeammates(nodes[n.id], asker.id)),
+        );
+      if (!below.some((n) => overlaps(grown, n, 24))) continue;
+      for (const n of below) patch[n.id] = { ...patch[n.id], y: n.y + by };
+    }
     applyPatch({ nodes: patch });
     return { result: { updated: updates.map((u) => u.id) } };
   },
@@ -588,17 +677,7 @@ const arrangeItems = tool({
     const moving = new Set([...blocks.map((b) => b.id), ...owner.keys()]);
     const origin = findSpot(block, centre, obstaclesAt(ctx, centre, moving));
 
-    const patch: Record<string, Partial<CanvasNode>> = {};
-    for (const b of blocks) {
-      const x = origin.x + block.positions[b.id].x;
-      const y = origin.y + block.positions[b.id].y;
-      patch[b.id] = { x, y };
-      for (const [kid, frame] of owner) {
-        if (frame !== b.id) continue;
-        patch[kid] = { x: nodes[kid].x + x - b.x, y: nodes[kid].y + y - b.y };
-      }
-    }
-    applyPatch({ nodes: patch });
+    applyPatch({ nodes: moveBlocks({ blocks, owner }, origin, block.positions, nodes) });
     canvas().fitToNodes(blocks.map((b) => b.id));
     return { result: { arranged: blocks.length } };
   },
