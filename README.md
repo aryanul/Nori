@@ -400,6 +400,12 @@ PRs welcome. A couple of conventions baked into the codebase that are worth know
 
 ---
 
+## 📄 License
+
+[MIT](LICENSE)
+
+---
+
 <div align="center">
 
 Built with care.
