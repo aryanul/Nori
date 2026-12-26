@@ -12,6 +12,7 @@ import { ResizeHandles } from "./ResizeHandles";
 import { ThreadBadges } from "./ThreadBadges";
 import { ThreadPanel } from "./ThreadPanel";
 import type { PeerState, UserIdentity } from "@/types/realtime";
+import { WorkMarker } from "@/components/copilot/WorkMarker";
 import { RemoteCursors } from "./RemoteCursors";
 
 type Props = {
@@ -490,6 +491,7 @@ export function InfiniteCanvas({
         <ThreadBadges />
         <NodeInspector />
         <ThreadPanel self={self} />
+        <WorkMarker />
         <RemoteCursors peers={peers} />
 
         {/* In-progress freehand stroke. Renders inside the world wrapper so

@@ -127,7 +127,7 @@ export function createGeminiAdapter(): ModelAdapter {
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   if (!key) {
     throw new ModelError(
-      "Copilot needs a Gemini key. Add GEMINI_API_KEY to .env.local and restart.",
+      "Copilot needs a Gemini key. Set GEMINI_API_KEY on the sync server and restart it.",
     );
   }
 

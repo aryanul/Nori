@@ -3,9 +3,8 @@ import * as Y from "yjs";
 import type { TokenUser } from "@/lib/access-tokens";
 import { identityFor } from "@/lib/realtime/identity";
 import { signRealtimeToken } from "@/lib/realtime/token";
-import { syncObjectToYMap, ymapToObject } from "@/lib/realtime/ymap";
+import { loadCanvas, saveCanvas } from "@/lib/realtime/canvas-doc";
 import { createCanvasStore } from "@/store/canvas-store";
-import type { ActivityEvent, CanvasNode, Connection, NodeThread } from "@/types/canvas";
 
 // The free sync host sleeps when idle and takes around 30 seconds to wake.
 const CONNECT_TIMEOUT = 45_000;
@@ -42,34 +41,21 @@ export async function withLiveCanvas<T>(
       );
     });
 
-    const nodes = doc.getMap<CanvasNode>("nodes");
-    const connections = doc.getMap<Connection>("connections");
-    const threads = doc.getMap<NodeThread>("threads");
-    const activities = doc.getMap<ActivityEvent>("activities");
     const canvas = createCanvasStore();
     canvas.setState({
       workspaceId,
-      nodes: ymapToObject(nodes),
-      connections: ymapToObject(connections),
-      threads: ymapToObject(threads),
-      activities: ymapToObject(activities),
       readOnly: !canEdit,
       currentActor: identityFor(user),
     });
+    loadCanvas(doc, canvas);
     // Tools finish without waiting on anything, so no one else's edit can land
     // between reading the canvas above and writing it back here.
     const result = await work(canvas);
     if (!canEdit) return result;
 
-    const state = canvas.getState();
     let changed = false;
     doc.once("update", () => (changed = true));
-    doc.transact(() => {
-      syncObjectToYMap(nodes, state.nodes);
-      syncObjectToYMap(connections, state.connections);
-      syncObjectToYMap(threads, state.threads);
-      syncObjectToYMap(activities, state.activities);
-    });
+    saveCanvas(doc, canvas);
     if (changed) {
       await settle(SAVE_TIMEOUT, "The change was sent, but the sync server didn’t confirm it.", (resolve) => {
         const check = () => provider.hasUnsyncedChanges || resolve();

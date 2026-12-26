@@ -9,10 +9,10 @@ import {
 } from "@/components/ui/Dialog";
 import { cn } from "@/lib/cn";
 import { relativeTime } from "@/lib/relative-time";
-import type { MemoryEvent, MemoryNote } from "@/lib/ai/memory";
+import type { CanvasSummary, MemoryEvent, MemoryNote } from "@/lib/ai/memory";
 import { callMemory } from "@/store/copilot-store";
 
-type Data = { notes: MemoryNote[]; events: MemoryEvent[] };
+type Data = { notes: MemoryNote[]; events: MemoryEvent[]; canvas: CanvasSummary | null };
 
 const EVENT_LABELS = { ADD: "Added", UPDATE: "Updated", DELETE: "Deleted" } as const;
 
@@ -64,7 +64,7 @@ export function MemoryDialog({
   return (
     <Dialog
       title="Copilot memory"
-      description="What Copilot has picked up from chats about this canvas. Everyone here shares it."
+      description="What Copilot has learned from chats and from the canvas itself. Everyone here shares it."
       onClose={onClose}
     >
       <div className="mb-4 flex gap-1" role="group" aria-label="Show">
@@ -95,7 +95,19 @@ export function MemoryDialog({
       {!data ? (
         !error && <p className="py-6 text-xs text-[var(--ink-3)]">Loading…</p>
       ) : tab === "notes" ? (
-        data.notes.length === 0 ? (
+        <>
+          {data.canvas && (
+            <section className="mb-4 rounded-xl border border-[var(--border-soft)] bg-[var(--pane-1)] p-3">
+              <h3 className="text-xs font-medium">On the canvas</h3>
+              <p className="mt-1.5 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--ink-2)]">
+                {data.canvas.text}
+              </p>
+              <p className="mt-1.5 text-[11px] text-[var(--ink-3)]">
+                Summary from {relativeTime(data.canvas.at)}
+              </p>
+            </section>
+          )}
+          {data.notes.length === 0 ? (
           <p className="py-6 text-[13px] leading-relaxed text-[var(--ink-2)]">
             Nothing yet. Tell Copilot about goals, decisions or preferences and it will keep
             them for next time.
@@ -106,7 +118,8 @@ export function MemoryDialog({
               <Note key={n.id} note={n} readOnly={readOnly} change={change} />
             ))}
           </ul>
-        )
+        )}
+        </>
       ) : data.events.length === 0 ? (
         <p className="py-6 text-[13px] text-[var(--ink-2)]">No changes yet.</p>
       ) : (

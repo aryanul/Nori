@@ -2,13 +2,18 @@ import * as Y from "yjs";
 import {
   clientMessageSchema,
   isActive,
+  type Ask,
   type ChatEntry,
+  type EntryPatch,
   type ServerMessage,
 } from "./protocol";
 
 const MAX_QUEUED = 20;
 const MAX_QUEUED_EACH = 5;
 const HISTORY_CAP = 60;
+/** One stuck run must not hold up the whole team. */
+const RUN_LIMIT_MS = 5 * 60_000;
+const PICTURE_TIMEOUT_MS = 10_000;
 
 /** One browser tab's connection, as the sync server authenticated it. */
 export type Peer = {
@@ -20,16 +25,36 @@ export type Peer = {
   send: (message: ServerMessage) => void;
 };
 
+export type Job = {
+  ask: Ask;
+  asker: Peer;
+  /** The chat before this prompt, oldest first. */
+  earlier: ChatEntry[];
+  signal: AbortSignal;
+  update: (patch: EntryPatch) => void;
+  /** Base64 JPEG of these items. */
+  picture: (ids: string[]) => Promise<string>;
+  show: (ids: string[], select: boolean) => void;
+};
+
+type Host = {
+  /** Works through one prompt. Resolves to an error to show, or null. */
+  run: (job: Job) => Promise<string | null>;
+  /** Everyone connected right now. */
+  peers: () => Peer[];
+  limitMs?: number;
+};
+
 /** The shared chat of one workspace. Lives in the sync server. */
 export class CopilotQueue {
   private map: Y.Map<Y.Map<unknown>>;
-  /** Which tab runs each active entry. */
-  private owners = new Map<string, Peer>();
-  private timers = new Map<string, NodeJS.Timeout>();
+  private asks = new Map<string, { ask: Ask; asker: Peer }>();
+  private current: { id: string; abort: AbortController } | null = null;
+  private pictures = new Map<string, { from: string; done: (data: string | null) => void }>();
 
   constructor(
     private doc: Y.Doc,
-    private graceMs = 20_000,
+    private host: Host,
   ) {
     this.map = doc.getMap("copilot");
   }
@@ -40,14 +65,22 @@ export class CopilotQueue {
       .sort((a, b) => a.createdAt - b.createdAt);
   }
 
-  /** Put saved entries back. Unfinished ones wait briefly for their tab. */
+  /** Put saved entries back. Nothing is running yet, so none can be unfinished. */
   load(saved: ChatEntry[]) {
     this.doc.transact(() => {
       for (const e of saved) {
-        if (!this.map.has(e.id)) this.map.set(e.id, new Y.Map(Object.entries(e)));
+        if (this.map.has(e.id)) continue;
+        const entry = isActive(e)
+          ? {
+              ...e,
+              status: "stopped" as const,
+              waiting: null,
+              error: "The server restarted before this finished. Ask again.",
+            }
+          : e;
+        this.map.set(e.id, new Y.Map(Object.entries(entry)));
       }
     });
-    for (const e of saved) if (isActive(e)) this.orphan(e.id);
   }
 
   receive(peer: Peer, raw: string) {
@@ -63,6 +96,7 @@ export class CopilotQueue {
 
     switch (msg.type) {
       case "ask": {
+        // Browsers resend after a reconnect, in case the first try was lost.
         if (this.map.has(msg.id)) return;
         const waiting = this.entries().filter(isActive);
         if (
@@ -76,151 +110,174 @@ export class CopilotQueue {
           });
           return;
         }
+        this.asks.set(msg.id, { ask: msg, asker: peer });
         this.add({
           id: msg.id,
           authorId: peer.userId,
           authorName: peer.name,
           authorColor: peer.color,
           prompt: msg.prompt,
-          contextCount: msg.contextCount,
+          contextCount: msg.selection.length,
+          at: msg.anchor,
           status: "queued",
           reply: "",
           steps: [],
+          touched: [],
+          remembered: [],
+          memoryError: null,
           error: null,
           waiting: null,
           undo: "",
           undone: false,
           createdAt: 0,
         });
-        this.owners.set(msg.id, peer);
         this.advance();
         return;
       }
-
-      case "update": {
-        const entry = this.get(msg.id);
-        if (!entry || entry.authorId !== peer.userId) return;
-        const { done, undo, ...patch } = msg.patch;
-        // Anyone who can edit may press Undo, which replays this patch with
-        // their permissions. Never take one from a viewer.
-        if (undo !== undefined && peer.canEdit) this.set(msg.id, { undo });
-        if (entry.status !== "running") {
-          if (!done) peer.send({ type: "stop", id: msg.id });
-          return;
-        }
-        this.claim(msg.id, peer);
-        this.set(msg.id, patch);
-        if (done) this.finish(msg.id, patch.error ? "failed" : "done");
-        return;
-      }
-
-      case "here":
-        for (const id of msg.ids) {
-          const entry = this.get(id);
-          if (entry && entry.authorId !== peer.userId) continue;
-          if (!entry || !isActive(entry)) {
-            peer.send({ type: "stop", id });
-            continue;
-          }
-          this.claim(id, peer);
-          if (entry.status === "running") peer.send({ type: "run", id });
-        }
-        return;
 
       case "stop": {
         const entry = this.get(msg.id);
         if (!entry || !isActive(entry)) return;
         if (!peer.canEdit && entry.authorId !== peer.userId) return;
-        this.owners.get(msg.id)?.send({ type: "stop", id: msg.id });
-        this.finish(msg.id, "stopped");
+        this.finish(msg.id, {
+          status: "stopped",
+          error: entry.authorId === peer.userId ? null : `Stopped by ${peer.name}`,
+        });
         return;
       }
 
       case "undone":
-        if (peer.canEdit && this.get(msg.id)) this.set(msg.id, { undone: true });
+        if (peer.canEdit) this.set(msg.id, { undone: true });
         return;
 
       case "clear":
         if (!peer.canEdit) return;
-        for (const [id, owner] of this.owners) owner.send({ type: "stop", id });
         this.dispose();
         this.doc.transact(() => this.map.clear());
         return;
-    }
-  }
 
-  /** A tab disconnected. It may just be a network blip, so give it a moment. */
-  leave(peerId: string) {
-    for (const [id, owner] of this.owners) {
-      if (owner.id === peerId) this.orphan(id);
+      case "picture": {
+        const wanted = this.pictures.get(msg.request);
+        if (wanted?.from === peer.id) wanted.done(msg.data);
+        return;
+      }
     }
   }
 
   dispose() {
-    for (const t of this.timers.values()) clearTimeout(t);
-    this.timers.clear();
-    this.owners.clear();
+    this.current?.abort.abort();
+    this.current = null;
+    this.asks.clear();
+  }
+
+  /** Change an entry, if it's still there. */
+  set(id: string, patch: EntryPatch) {
+    const entry = this.map.get(id);
+    if (!entry) return;
+    this.doc.transact(() => {
+      for (const [k, v] of Object.entries(patch)) entry.set(k, v);
+    });
   }
 
   private get(id: string): ChatEntry | undefined {
     return this.map.get(id)?.toJSON() as ChatEntry | undefined;
   }
 
-  private set(id: string, patch: Partial<ChatEntry>) {
-    const entry = this.map.get(id);
-    if (!entry) return;
-    this.doc.transact(() => {
-      for (const [k, v] of Object.entries(patch)) {
-        if (v !== undefined) entry.set(k, v);
-      }
-    });
-  }
-
   private add(entry: ChatEntry) {
     const all = this.entries();
     entry.createdAt = Math.max(Date.now(), (all.at(-1)?.createdAt ?? 0) + 1);
-    const old = all.filter((e) => !isActive(e)).slice(0, Math.max(0, all.length + 1 - HISTORY_CAP));
+    const old = all
+      .filter((e) => !isActive(e))
+      .slice(0, Math.max(0, all.length + 1 - HISTORY_CAP));
     this.doc.transact(() => {
       for (const e of old) this.map.delete(e.id);
       this.map.set(entry.id, new Y.Map(Object.entries(entry)));
     });
   }
 
-  private claim(id: string, peer: Peer) {
-    clearTimeout(this.timers.get(id));
-    this.timers.delete(id);
-    this.owners.set(id, peer);
-  }
-
-  private orphan(id: string) {
-    this.owners.delete(id);
-    clearTimeout(this.timers.get(id));
-    this.timers.set(
-      id,
-      setTimeout(() => {
-        const entry = this.get(id);
-        if (!entry || !isActive(entry)) return;
-        this.set(id, { error: `${entry.authorName} disconnected before this finished.` });
-        this.finish(id, "stopped");
-      }, this.graceMs),
-    );
-  }
-
-  private finish(id: string, status: ChatEntry["status"]) {
-    clearTimeout(this.timers.get(id));
-    this.timers.delete(id);
-    this.owners.delete(id);
-    this.set(id, { status, waiting: null });
+  private finish(id: string, patch: EntryPatch) {
+    this.asks.delete(id);
+    this.set(id, { waiting: null, ...patch });
+    if (this.current?.id === id) {
+      const { abort } = this.current;
+      this.current = null;
+      abort.abort();
+    }
     this.advance();
   }
 
-  /** Start the oldest queued entry if nothing is running. */
+  /** Start the oldest queued prompt if nothing is running. */
   private advance() {
+    if (this.current) return;
     const all = this.entries();
-    if (all.some((e) => e.status === "running")) return;
-    const next = all.find((e) => e.status === "queued");
-    if (!next) return;
-    this.set(next.id, { status: "running" });
-    this.owners.get(next.id)?.send({ type: "run", id: next.id });
+    const at = all.findIndex((e) => e.status === "queued" && this.asks.has(e.id));
+    if (at === -1) return;
+    const { id } = all[at];
+    const { ask, asker } = this.asks.get(id)!;
+    const abort = new AbortController();
+    this.current = { id, abort };
+    this.set(id, { status: "running" });
+
+    const isCurrent = () => this.current?.id === id;
+    const timer = setTimeout(
+      () => this.finish(id, { status: "failed", error: "This took too long, so it was stopped." }),
+      this.host.limitMs ?? RUN_LIMIT_MS,
+    );
+    abort.signal.addEventListener("abort", () => clearTimeout(timer));
+    (timer as { unref?: () => void }).unref?.();
+    this.host
+      .run({
+        ask,
+        asker,
+        earlier: all.slice(0, at),
+        signal: abort.signal,
+        update: (patch) => {
+          if (isCurrent()) this.set(id, patch);
+        },
+        picture: (ids) => this.picture(asker, ids),
+        show: (ids, select) => {
+          // Only in the tab that asked. Nobody else's view should jump.
+          this.host
+            .peers()
+            .find((p) => p.id === asker.id)
+            ?.send({ type: "show", ids, select });
+        },
+      })
+      .catch((err) => {
+        if (!abort.signal.aborted) console.error("[copilot]", err);
+        return "Something went wrong. Try again.";
+      })
+      .then((error) => {
+        clearTimeout(timer);
+        if (isCurrent()) this.finish(id, { status: error ? "failed" : "done", error });
+      });
+  }
+
+  private async picture(asker: Peer, ids: string[]): Promise<string> {
+    const all = this.host.peers();
+    // The asker's own tabs first, then teammates who can edit. Never a viewer's:
+    // what they send back would steer a run that has more rights than they do.
+    const tabs = [
+      ...all.filter((p) => p.id === asker.id),
+      ...all.filter((p) => p.id !== asker.id && p.userId === asker.userId),
+      ...all.filter((p) => p.userId !== asker.userId && p.canEdit),
+    ].slice(0, 3);
+    for (const tab of tabs) {
+      const request = crypto.randomUUID();
+      const data = await new Promise<string | null>((resolve) => {
+        const timer = setTimeout(() => resolve(null), PICTURE_TIMEOUT_MS);
+        this.pictures.set(request, {
+          from: tab.id,
+          done: (d) => {
+            clearTimeout(timer);
+            resolve(d);
+          },
+        });
+        tab.send({ type: "picture", request, ids });
+      });
+      this.pictures.delete(request);
+      if (data) return data;
+    }
+    throw new Error("no browser could picture the canvas");
   }
 }

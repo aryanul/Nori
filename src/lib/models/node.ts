@@ -37,6 +37,11 @@ const NodeSchema = new Schema(
     points: { type: [Number], default: undefined },
     strokeColor: { type: String, default: null },
     strokeWidth: { type: Number, default: null },
+
+    author: {
+      type: new Schema({ id: String, name: String }, { _id: false }),
+      default: undefined,
+    },
   },
   { timestamps: true, _id: false },
 );
@@ -49,3 +54,9 @@ export type NodeDoc = InferSchemaType<typeof NodeSchema> & {
 export const NodeModel: Model<NodeDoc> =
   (mongoose.models.Node as Model<NodeDoc>) ||
   mongoose.model<NodeDoc>("Node", NodeSchema);
+
+export function authorOf(n: {
+  author?: { id?: string | null; name?: string | null } | null;
+}): { id: string; name: string } | undefined {
+  return n.author?.id ? { id: n.author.id, name: n.author.name ?? "" } : undefined;
+}

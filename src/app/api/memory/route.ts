@@ -2,26 +2,20 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import {
+  canvasSummary,
   forgetMemory,
   listMemories,
   listMemoryEvents,
-  remember,
   reviseMemory,
 } from "@/lib/ai/memory";
 import { displayName } from "@/lib/realtime/identity";
 import { findWorkspaceFor } from "@/lib/workspace-lookup";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
 const bodySchema = z.discriminatedUnion("action", [
-  z.object({
-    action: z.literal("remember"),
-    workspaceId: z.string(),
-    prompt: z.string().min(1).max(8000),
-  }),
   z.object({
     action: z.literal("update"),
     workspaceId: z.string(),
@@ -42,11 +36,12 @@ export async function GET(req: Request) {
   if (!(await findWorkspaceFor(session.user.id, workspaceId))) {
     return fail("Workspace not found.", 404);
   }
-  const [notes, events] = await Promise.all([
+  const [notes, events, canvas] = await Promise.all([
     listMemories(workspaceId),
     listMemoryEvents(workspaceId),
+    canvasSummary(workspaceId),
   ]);
-  return NextResponse.json({ notes, events });
+  return NextResponse.json({ notes, events, canvas });
 }
 
 export async function POST(req: Request) {
@@ -62,10 +57,6 @@ export async function POST(req: Request) {
 
   const by = displayName(session.user);
   try {
-    if (data.action === "remember") {
-      const added = await remember(data.workspaceId, by, data.prompt);
-      return NextResponse.json({ added });
-    }
     const ok =
       data.action === "update"
         ? await reviseMemory(data.workspaceId, by, data.id, data.text)

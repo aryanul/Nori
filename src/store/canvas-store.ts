@@ -301,6 +301,9 @@ function appendActivity(
   return pruneActivities({ ...state.activities, [id]: ev });
 }
 
+const signature = (actor: ActivityActor | null) =>
+  actor ? { id: actor.id, name: actor.name } : undefined;
+
 function rectIntersectsNode(
   rect: { x: number; y: number; width: number; height: number },
   node: CanvasNode,
@@ -523,6 +526,7 @@ export const createCanvasStore = () => create<CanvasState>((set, get) => ({
       title: "",
       body: "",
       color: defaults.color,
+      author: signature(get().currentActor),
     };
     set((state) => ({
       nodes: { ...state.nodes, [id]: node },
@@ -575,6 +579,7 @@ export const createCanvasStore = () => create<CanvasState>((set, get) => ({
       points: local,
       strokeColor,
       strokeWidth,
+      author: signature(get().currentActor),
     };
     set((state) => ({
       nodes: { ...state.nodes, [id]: node },
@@ -610,6 +615,12 @@ export const createCanvasStore = () => create<CanvasState>((set, get) => ({
         return out;
       };
       const nodes = merge(state.nodes, patch.nodes);
+      for (const id of Object.keys(patch.nodes ?? {})) {
+        // Undo brings deleted items back with the author they had.
+        if (nodes[id] && !state.nodes[id] && !nodes[id].author) {
+          nodes[id] = { ...nodes[id], author: signature(state.currentActor) };
+        }
+      }
       const connections = merge(state.connections, patch.connections);
       const threads = merge(state.threads, patch.threads);
       for (const c of Object.values(connections)) {

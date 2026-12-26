@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useCanvasStore } from "@/store/canvas-store";
+import { useCopilotStore } from "@/store/copilot-store";
 import { SparkIcon } from "@/components/copilot/SparkIcon";
 import { useOsModifier } from "@/hooks/use-os-modifier";
 import { EditableTitle } from "@/components/workspace/EditableTitle";
@@ -25,6 +26,9 @@ export function Toolbar({
   const toggleActivity = useCanvasStore((s) => s.toggleActivityPanel);
   const copilotOpen = useCanvasStore((s) => s.copilotOpen);
   const setCopilotOpen = useCanvasStore((s) => s.setCopilotOpen);
+  const askedBy = useCopilotStore(
+    (s) => s.entries.find((e) => e.status === "running")?.authorName,
+  );
   const mod = useOsModifier();
   const activityCount = useCanvasStore((s) =>
     Object.keys(s.activities).length,
@@ -123,6 +127,15 @@ export function Toolbar({
           >
             <SparkIcon />
             <span className="hidden sm:inline">Copilot</span>
+            {askedBy && !copilotOpen && (
+              <span className="flex max-w-[160px] items-center gap-1.5 text-[11px] text-[var(--ink-2)]">
+                <span
+                  aria-hidden
+                  className="size-1.5 shrink-0 rounded-full bg-[var(--accent-cyan)] motion-safe:animate-pulse"
+                />
+                <span className="truncate">for {askedBy}</span>
+              </span>
+            )}
           </button>
           <span className="h-3.5 w-px bg-[var(--border-soft)]" />
           <WorkspaceSettingsMenu

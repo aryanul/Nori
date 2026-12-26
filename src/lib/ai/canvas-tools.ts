@@ -45,6 +45,11 @@ export type ToolContext = {
   canvas: () => CanvasPort;
   /** Where new content goes when the model doesn't say. */
   anchor: { x: number; y: number };
+  /** Who asked, and what they pointed at. With this set, other people's items are
+   *  off limits unless the call says the asker meant them. */
+  asker?: { id: string; selected: string[] };
+  /** The anchor is a spot the asker picked, so use it even amid others' work. */
+  placed?: boolean;
   /** Missing where nothing is rendered (MCP). */
   snapshot?: (ids: string[]) => Promise<ModelImage>;
   /** Missing where there is no shared memory to edit (MCP). */
@@ -77,7 +82,7 @@ function tool<S extends z.ZodType>(def: {
 }
 
 /** A mistake the model can read and correct. */
-class ToolInputError extends Error {}
+export class ToolInputError extends Error {}
 
 // ─── vocabulary ─────────────────────────────────────────────────────────────
 
@@ -147,15 +152,91 @@ export function childrenOf(frame: CanvasNode, nodes: Record<string, CanvasNode>)
 }
 
 function obstaclesAt(
-  canvas: CanvasPort,
+  { canvas, asker, placed }: ToolContext,
   anchor: { x: number; y: number },
   ignore: Set<string> = new Set(),
 ): Box[] {
   const point = { ...anchor, width: 0, height: 0 };
-  return Object.values(canvas.nodes).filter(
+  const boxes: Box[] = Object.values(canvas().nodes).filter(
     (n) => !ignore.has(n.id) && !(n.kind === "frame" && contains(n, point)),
   );
+  if (asker && !placed) boxes.push(...teammateAreas(canvas(), asker.id));
+  return boxes;
 }
+
+const isTeammates = (node: CanvasNode | undefined, askerId: string) =>
+  !!node?.author && node.author.id !== askerId;
+
+/** The ground each of the others' diagrams covers, gaps included, with room
+ *  around it. New work placed inside would read as part of theirs. */
+function teammateAreas({ nodes, connections }: CanvasPort, askerId: string): Box[] {
+  const group = new Map<string, string>();
+  const root = (id: string): string => {
+    const up = group.get(id)!;
+    return up === id ? id : root(up);
+  };
+  for (const n of Object.values(nodes)) if (isTeammates(n, askerId)) group.set(n.id, n.id);
+  for (const { fromNodeId: a, toNodeId: b } of Object.values(connections)) {
+    if (group.has(a) && group.has(b)) group.set(root(a), root(b));
+  }
+  const members = new Map<string, CanvasNode[]>();
+  for (const id of group.keys()) {
+    members.set(root(id), [...(members.get(root(id)) ?? []), nodes[id]]);
+  }
+  const room = 80;
+  return [...members.values()].map((m) => {
+    const box = boundsOf(m);
+    return {
+      x: box.x - room,
+      y: box.y - room,
+      width: box.width + room * 2,
+      height: box.height + room * 2,
+    };
+  });
+}
+
+/** Names the teammates' items a change would touch, if any. */
+function trespass(
+  before: CanvasPort,
+  after: CanvasPort,
+  { id: askerId, selected }: NonNullable<ToolContext["asker"]>,
+  movesAllowed: boolean,
+): string | null {
+  const hit = new Set<CanvasNode>();
+  const theirs = (id: string) => {
+    const node = before.nodes[id];
+    return isTeammates(node, askerId) && !selected.includes(id) ? node : null;
+  };
+  for (const [id, node] of Object.entries(before.nodes)) {
+    const now = after.nodes[id];
+    if (now === node || !theirs(id)) continue;
+    // Growing a frame pushes whatever is below it down, arrangement intact.
+    if (movesAllowed && now) {
+      const same = (Object.keys({ ...node, ...now }) as (keyof CanvasNode)[]).every(
+        (k) => k === "y" || node[k] === now[k],
+      );
+      if (same) continue;
+    }
+    hit.add(node);
+  }
+  for (const c of Object.values({ ...before.connections, ...after.connections })) {
+    if (before.connections[c.id] && after.connections[c.id]) continue;
+    const ends = [theirs(c.fromNodeId), theirs(c.toNodeId)];
+    // An arrow with one end on the asker's own item is theirs to remove.
+    if (!after.connections[c.id] && ends.includes(null)) continue;
+    for (const node of ends) if (node) hit.add(node);
+  }
+  if (hit.size === 0) return null;
+  const list = [...hit];
+  const names = [...new Set(list.map((n) => n.author!.name))].join(" and ");
+  const some = list
+    .slice(0, 4)
+    .map((n) => `“${(n.title || n.body || n.kind).slice(0, 40)}”`)
+    .join(", ");
+  return `Nothing changed. This would alter ${list.length} of ${names}’s items (${some}), and the asker didn’t make those. Do it with the asker’s own items only. Repeat with ${OVERRIDE}: true only if the asker’s message names ${names} or clearly asks for those items.`;
+}
+
+const OVERRIDE = "teammate_items_ok";
 
 export function describeNode(
   node: CanvasNode,
@@ -177,6 +258,7 @@ export function describeNode(
         : body || node.ogDescription || undefined,
     url: node.url,
     color: colorLabel(node.color),
+    made_by: node.author?.name,
     frame: frame?.id,
     x: Math.round(node.x),
     y: Math.round(node.y),
@@ -234,7 +316,8 @@ const createItems = tool({
       .optional(),
     near: z.string().optional().describe("Place the result beside this existing item"),
   }),
-  run(args, { canvas, anchor }) {
+  run(args, ctx) {
+    const { canvas, anchor, placed } = ctx;
     const { nodes, applyPatch } = canvas();
     const items = new Map(args.items.map((i) => [i.ref, i]));
     if (items.size !== args.items.length) {
@@ -332,11 +415,19 @@ const createItems = tool({
       }));
       const block = arrange(blocks, lifted, args.layout);
       let centre = anchor;
-      if (args.near) {
-        const n = getNode(canvas(), args.near);
-        centre = { x: n.x + n.width + 80 + block.width / 2, y: n.y + n.height / 2 };
+      // A step added to a diagram belongs next to what it connects to.
+      const joint = placed
+        ? undefined
+        : edges.flatMap((e) => [e.from, e.to]).find((i) => nodes[i]);
+      const beside = args.near ?? joint;
+      if (beside) {
+        const n = getNode(canvas(), beside);
+        centre =
+          args.layout === "flow_down"
+            ? { x: n.x + n.width / 2, y: n.y + n.height + 80 + block.height / 2 }
+            : { x: n.x + n.width + 80 + block.width / 2, y: n.y + n.height / 2 };
       }
-      const origin = findSpot(block, centre, obstaclesAt(canvas(), centre));
+      const origin = findSpot(block, centre, obstaclesAt(ctx, centre));
       for (const b of blocks) {
         const node = created[b.id];
         node.x = origin.x + block.positions[b.id].x;
@@ -474,7 +565,8 @@ const arrangeItems = tool({
   description:
     "Tidy existing items into a layout, following the arrows between them. Frames bring their contents along. Use this instead of moving items one by one.",
   schema: z.object({ ids: z.array(id).min(2).max(200), layout: z.enum(LAYOUTS) }),
-  run({ ids, layout }, { canvas }) {
+  run({ ids, layout }, ctx) {
+    const { canvas } = ctx;
     const { nodes, connections, applyPatch } = canvas();
     const picked = [...new Set(ids)].map((i) => getNode(canvas(), i));
     // Items inside a picked frame travel with it rather than being placed alone.
@@ -494,7 +586,7 @@ const arrangeItems = tool({
       y: before.y + before.height / 2,
     };
     const moving = new Set([...blocks.map((b) => b.id), ...owner.keys()]);
-    const origin = findSpot(block, centre, obstaclesAt(canvas(), centre, moving));
+    const origin = findSpot(block, centre, obstaclesAt(ctx, centre, moving));
 
     const patch: Record<string, Partial<CanvasNode>> = {};
     for (const b of blocks) {
@@ -605,7 +697,8 @@ const drawSketch = tool({
       .max(40),
     size: z.number().min(80).max(1200).optional().describe("Longest side on the canvas, default 360"),
   }),
-  run({ strokes, size = 360 }, { canvas, anchor }) {
+  run({ strokes, size = 360 }, ctx) {
+    const { canvas, anchor } = ctx;
     const lines = strokes.map(({ points, ellipse, color }) => {
       if (ellipse) return { color, points: ellipsePoints(ellipse) };
       if (points) return { color, points };
@@ -617,7 +710,7 @@ const drawSketch = tool({
     const origin = findSpot(
       { width: box.width * scale, height: box.height * scale },
       anchor,
-      obstaclesAt(canvas(), anchor),
+      obstaclesAt(ctx, anchor),
     );
     const created: string[] = [];
     for (const stroke of lines) {
@@ -711,7 +804,7 @@ const updateMemory = tool({
   writes: true,
   needs: "memory",
   description:
-    "Correct one of the notes in <memory> when the user says it changed or is wrong. New facts are remembered on their own.",
+    "Correct one of the notes in <memory>, only when the asker explicitly tells you to. New and changed facts are saved on their own after you reply.",
   schema: z.object({ id: memoryId, text: z.string().trim().min(1).max(1000) }),
   async run({ id, text }, { memory }) {
     await memory!.update(id, text);
@@ -749,13 +842,23 @@ export const CANVAS_TOOLS: Record<string, CanvasTool> = {
 /** `has` lists the optional parts of ToolContext the caller provides. */
 export function toolSpecs(
   canEdit: boolean,
-  has: ("snapshot" | "memory")[] = ["snapshot", "memory"],
+  has: ("snapshot" | "memory" | "asker")[] = ["snapshot", "memory", "asker"],
 ): ToolSpec[] {
   return Object.entries(CANVAS_TOOLS)
     .filter(([, t]) => (canEdit || !t.writes) && (!t.needs || has.includes(t.needs)))
     .map(([name, t]) => {
       const parameters = z.toJSONSchema(t.schema);
       delete parameters.$schema;
+      if (t.writes && !t.needs && has.includes("asker")) {
+        parameters.properties = {
+          ...parameters.properties,
+          [OVERRIDE]: {
+            type: "boolean",
+            description:
+              "Leave out. Only for changing or connecting to items made by someone other than the asker, when the asker’s message names that person or clearly asks for their items.",
+          },
+        };
+      }
       return { name, description: t.description, parameters };
     });
 }
@@ -787,7 +890,8 @@ export function invert(before: CanvasPort, after: CanvasPort): CanvasPatch {
 }
 
 /** Validates and runs one call. Failures come back as results, so the model can
- *  correct itself. */
+ *  correct itself. The caller must throw the canvas away after a failure: a
+ *  refused change has already been made to it. */
 export async function runTool(
   call: { id: string; name: string; args: Record<string, unknown> },
   ctx: ToolContext,
@@ -809,6 +913,10 @@ export async function runTool(
     const pending = def.run(args.data, ctx);
     // Writes are synchronous, so this diff holds the tool's changes and nobody else's.
     const undo = def.writes && def.needs !== "memory" ? invert(before, ctx.canvas()) : undefined;
+    if (undo && ctx.asker && call.args[OVERRIDE] !== true) {
+      const problem = trespass(before, ctx.canvas(), ctx.asker, call.name === "create_items");
+      if (problem) return fail(problem);
+    }
     const { result, images } = await pending;
     return {
       ok: true,

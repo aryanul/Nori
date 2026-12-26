@@ -38,6 +38,9 @@ export type CanvasNode = {
   points?: number[];
   strokeColor?: string;
   strokeWidth?: number;
+
+  /** Who made it. Copilot keeps each person's work apart by this. */
+  author?: { id: string; name: string };
 };
 
 export type Connection = {

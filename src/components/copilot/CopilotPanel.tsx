@@ -176,11 +176,15 @@ function Panel() {
                 ahead={queue.indexOf(e)}
                 onStop={!readOnly || e.authorId === myId ? () => stop(e.id) : undefined}
                 onUndo={readOnly ? undefined : () => undoRun(e.id)}
+                onMemory={() => setMemoryOpen(true)}
               />
             ))}
             {sending.map((p) => (
-              <div key={p.id} className="opacity-60">
-                <Bubble mine>{p.prompt}</Bubble>
+              <div key={p.id}>
+                <div className="opacity-60">
+                  <Bubble mine>{p.prompt}</Bubble>
+                </div>
+                <p className="mt-1 text-right text-[11px] text-[var(--ink-3)]">Sending…</p>
               </div>
             ))}
           </>
@@ -282,6 +286,7 @@ function Entry({
   ahead,
   onStop,
   onUndo,
+  onMemory,
 }: {
   entry: ChatEntry;
   mine: boolean;
@@ -289,7 +294,11 @@ function Entry({
   ahead: number;
   onStop?: () => void;
   onUndo?: () => void;
+  onMemory: () => void;
 }) {
+  const nodes = useCanvasStore((s) => s.nodes);
+  const fitToNodes = useCanvasStore((s) => s.fitToNodes);
+  const items = (entry.touched ?? []).filter((id) => nodes[id]);
   const running = entry.status === "running";
   const thinking = running && !entry.steps.some((s) => s.status === "running");
   return (
@@ -370,10 +379,37 @@ function Entry({
           {entry.error}
         </p>
       )}
-      {!isActive(entry) && entry.undo && onUndo && (
-        <button type="button" onClick={onUndo} disabled={entry.undone} className={secondaryButton}>
-          {entry.undone ? "Changes undone" : "Undo changes"}
-        </button>
+      {(entry.remembered?.length > 0 || entry.memoryError) && (
+        <div className="text-[11px] leading-relaxed text-[var(--ink-3)]">
+          {entry.memoryError ?? (
+            <button
+              type="button"
+              onClick={onMemory}
+              className="rounded-md text-left underline-offset-2 hover:text-[var(--ink-1)] hover:underline"
+            >
+              Remembered: {entry.remembered.join(" · ")}
+            </button>
+          )}
+        </div>
+      )}
+      {!isActive(entry) && (items.length > 0 || (entry.undo && onUndo)) && (
+        <div className="flex gap-2">
+          {items.length > 0 && !entry.undone && (
+            <button type="button" onClick={() => fitToNodes(items)} className={secondaryButton}>
+              Show on canvas
+            </button>
+          )}
+          {entry.undo && onUndo && (
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={entry.undone}
+              className={secondaryButton}
+            >
+              {entry.undone ? "Changes undone" : "Undo changes"}
+            </button>
+          )}
+        </div>
       )}
     </article>
   );

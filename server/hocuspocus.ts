@@ -1,19 +1,20 @@
-import { config } from "dotenv";
-config({ path: ".env.local" });
+import "./env";
 
 import mongoose from "mongoose";
-import { Server, type Connection as SyncConnection } from "@hocuspocus/server";
-import type * as Y from "yjs";
+import { Server, type Connection as SyncConnection, type Document } from "@hocuspocus/server";
 import { connectDB } from "@/lib/mongoose";
 import { Workspace } from "@/lib/models/workspace";
-import { NodeModel } from "@/lib/models/node";
+import { authorOf, NodeModel } from "@/lib/models/node";
 import { ConnectionModel } from "@/lib/models/connection";
 import { ThreadModel } from "@/lib/models/thread";
 import { ActivityModel } from "@/lib/models/activity";
 import { CopilotEntryModel } from "@/lib/models/copilot-entry";
-import { CopilotQueue, type Peer } from "@/lib/copilot/queue";
+import { learn } from "@/lib/ai/memory";
+import { runPrompt } from "@/lib/copilot/agent";
+import { CopilotQueue, type Job, type Peer } from "@/lib/copilot/queue";
 import type { ChatEntry } from "@/lib/copilot/protocol";
 import { identityFor } from "@/lib/realtime/identity";
+import { ymapToObject } from "@/lib/realtime/ymap";
 import { verifyRealtimeToken } from "@/lib/realtime/token";
 import {
   userCanAccessWorkspace,
@@ -35,12 +36,55 @@ const PORT = Number(
 
 type SyncContext = { userId: string; name: string };
 
-const queues = new WeakMap<Y.Doc, CopilotQueue>();
+const queues = new WeakMap<Document, CopilotQueue>();
 
-function queueFor(doc: Y.Doc): CopilotQueue {
+function queueFor(doc: Document): CopilotQueue {
   let queue = queues.get(doc);
-  if (!queue) queues.set(doc, (queue = new CopilotQueue(doc)));
+  if (!queue) {
+    queue = new CopilotQueue(doc, {
+      run: (job) => runInRoom(doc, job),
+      peers: () =>
+        doc.getConnections().map((c) => peerFor(c as SyncConnection<SyncContext>)),
+    });
+    queues.set(doc, queue);
+  }
   return queue;
+}
+
+const canvasOf = (doc: Document) => ({
+  nodes: ymapToObject(doc.getMap<CanvasNode>("nodes")),
+  connections: ymapToObject(doc.getMap<Connection>("connections")),
+});
+
+async function runInRoom(doc: Document, job: Job): Promise<string | null> {
+  // Counts as someone being here, so the room stays open if everybody leaves.
+  const seat = await server.hocuspocus.openDirectConnection(doc.name);
+  const leave = () =>
+    seat.disconnect().catch((err) => console.error("[Hocuspocus] store failed", err));
+  let error: string | null = "Something went wrong. Try again.";
+  try {
+    error = await runPrompt(doc.name, doc, job);
+    return error;
+  } finally {
+    if (error || job.signal.aborted || !job.asker.canEdit) void leave();
+    // In the background, so the next prompt doesn't wait for it.
+    else void remember(doc, job).finally(leave);
+  }
+}
+
+async function remember(doc: Document, { ask, asker }: Job) {
+  const queue = queueFor(doc);
+  try {
+    const saved = await learn(doc.name, {
+      by: asker.name,
+      message: ask.prompt,
+      canvas: canvasOf(doc),
+    });
+    if (saved.length > 0) queue.set(ask.id, { remembered: saved });
+  } catch (err) {
+    console.error("[copilot] nothing remembered", err);
+    queue.set(ask.id, { memoryError: "Couldn’t save this to memory." });
+  }
 }
 
 function peerFor(connection: SyncConnection<SyncContext>): Peer {
@@ -123,8 +167,13 @@ const server = new Server({
     queueFor(document).receive(peerFor(connection), payload);
   },
 
-  async onDisconnect({ document, socketId }) {
-    queueFor(document).leave(socketId);
+  async onDisconnect({ document, documentName, clientsCount, context }) {
+    // Copilot updates its picture of the canvas after each reply. This catches
+    // what people changed by hand, once they're done.
+    if (clientsCount > 0 || !context?.name || !process.env.GEMINI_API_KEY) return;
+    learn(documentName, { by: context.name, canvas: canvasOf(document) }).catch((err) =>
+      console.error("[copilot] canvas summary failed", err),
+    );
   },
 
   async beforeUnloadDocument({ document }) {
@@ -161,6 +210,13 @@ const server = new Server({
     const threadsMap = document.getMap<NodeThread>("threads");
     const activitiesMap = document.getMap<ActivityEvent>("activities");
 
+    // Items from before authors were stored: the activity feed knows most of them.
+    const makers = new Map(
+      activities
+        .filter((a) => a.kind === "node_created" && a.targetNodeId)
+        .map((a) => [a.targetNodeId!, { id: a.actorId, name: a.actorName ?? "" }]),
+    );
+
     document.transact(() => {
       for (const n of nodes) {
         if (!nodesMap.has(n._id)) {
@@ -184,6 +240,7 @@ const server = new Server({
             strokeColor: n.strokeColor ?? undefined,
             strokeWidth:
               typeof n.strokeWidth === "number" ? n.strokeWidth : undefined,
+            author: authorOf(n) ?? makers.get(n._id),
           });
         }
       }
@@ -306,6 +363,7 @@ const server = new Server({
           strokeColor: n.strokeColor ?? null,
           strokeWidth:
             typeof n.strokeWidth === "number" ? n.strokeWidth : null,
+          author: n.author,
         })),
       );
     }

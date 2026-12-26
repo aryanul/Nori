@@ -9,7 +9,7 @@ import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongoose";
 import clientPromise from "@/lib/mongodb-client";
 import { Workspace } from "@/lib/models/workspace";
-import { NodeModel } from "@/lib/models/node";
+import { authorOf, NodeModel } from "@/lib/models/node";
 import { ConnectionModel } from "@/lib/models/connection";
 import { ThreadModel } from "@/lib/models/thread";
 import { ActivityModel } from "@/lib/models/activity";
@@ -187,6 +187,7 @@ export async function getWorkspace(
       strokeColor: n.strokeColor ?? undefined,
       strokeWidth:
         typeof n.strokeWidth === "number" ? n.strokeWidth : undefined,
+      author: authorOf(n),
     })),
     connections: connections.map((c) => ({
       id: c._id,
@@ -310,6 +311,7 @@ export async function saveWorkspace(
         strokeColor: n.strokeColor ?? null,
         strokeWidth:
           typeof n.strokeWidth === "number" ? n.strokeWidth : null,
+        author: n.author,
       })),
     );
   }
