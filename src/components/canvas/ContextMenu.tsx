@@ -9,6 +9,7 @@ import {
   exportNodesAsPng,
   suggestFilename,
 } from "@/lib/export-png";
+import { SparkIcon } from "@/components/copilot/SparkIcon";
 import { Toast } from "@/components/ui/Toast";
 import { cn } from "@/lib/cn";
 
@@ -110,6 +111,23 @@ export function ContextMenu({ workspaceTitle, worldWrapperRef }: Props) {
     close();
   };
 
+  const askCopilot = () => {
+    useCanvasStore.getState().setCopilotOpen(true);
+    close();
+  };
+
+  const generateHere = () => {
+    if (!menu.visible) return;
+    const { viewport, setGenerateTarget } = useCanvasStore.getState();
+    setGenerateTarget({
+      x: (menu.screenX - viewport.x) / viewport.scale,
+      y: (menu.screenY - viewport.y) / viewport.scale,
+      width: 0,
+      height: 0,
+    });
+    close();
+  };
+
   return createPortal(
     <>
       <AnimatePresence>
@@ -138,6 +156,10 @@ export function ContextMenu({ workspaceTitle, worldWrapperRef }: Props) {
             >
               {menu.variant === "selection" ? (
                 <>
+                  <MenuItem onClick={askCopilot}>
+                    <SparkIcon />
+                    Ask Copilot
+                  </MenuItem>
                   <MenuItem onClick={addComment}>
                     <CommentIcon />
                     {readOnly ? "Open comments" : "Add comment"}
@@ -154,10 +176,18 @@ export function ContextMenu({ workspaceTitle, worldWrapperRef }: Props) {
                   )}
                 </>
               ) : (
-                <MenuItem onClick={() => runExport("canvas")} disabled={busy}>
-                  <DownloadIcon />
-                  Export workspace as PNG
-                </MenuItem>
+                <>
+                  {!readOnly && (
+                    <MenuItem onClick={generateHere}>
+                      <SparkIcon />
+                      Generate here
+                    </MenuItem>
+                  )}
+                  <MenuItem onClick={() => runExport("canvas")} disabled={busy}>
+                    <DownloadIcon />
+                    Export workspace as PNG
+                  </MenuItem>
+                </>
               )}
             </motion.div>
           </>

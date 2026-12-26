@@ -2,6 +2,8 @@
 
 import Image from "next/image";
 import { useCanvasStore } from "@/store/canvas-store";
+import { SparkIcon } from "@/components/copilot/SparkIcon";
+import { useOsModifier } from "@/hooks/use-os-modifier";
 import { EditableTitle } from "@/components/workspace/EditableTitle";
 import { WorkspaceSettingsMenu } from "@/components/workspace/WorkspaceSettingsMenu";
 
@@ -21,6 +23,9 @@ export function Toolbar({
   const readOnly = useCanvasStore((s) => s.readOnly);
   const activityPanelOpen = useCanvasStore((s) => s.activityPanelOpen);
   const toggleActivity = useCanvasStore((s) => s.toggleActivityPanel);
+  const copilotOpen = useCanvasStore((s) => s.copilotOpen);
+  const setCopilotOpen = useCanvasStore((s) => s.setCopilotOpen);
+  const mod = useOsModifier();
   const activityCount = useCanvasStore((s) =>
     Object.keys(s.activities).length,
   );
@@ -103,6 +108,21 @@ export function Toolbar({
                 {activityCount > 99 ? "99+" : activityCount}
               </span>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setCopilotOpen(!copilotOpen)}
+            title={`Copilot (${mod.symbol} J)`}
+            aria-label="Copilot"
+            aria-pressed={copilotOpen}
+            className={`flex items-center gap-1.5 rounded-lg px-2 py-1 transition-colors pointer-coarse:min-h-[40px] pointer-coarse:min-w-[44px] pointer-coarse:justify-center ${
+              copilotOpen
+                ? "bg-[var(--pane-2)] text-[var(--ink-1)]"
+                : "text-[var(--ink-3)] hover:bg-[var(--pane-2)] hover:text-[var(--ink-1)]"
+            }`}
+          >
+            <SparkIcon />
+            <span className="hidden sm:inline">Copilot</span>
           </button>
           <span className="h-3.5 w-px bg-[var(--border-soft)]" />
           <WorkspaceSettingsMenu

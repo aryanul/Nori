@@ -64,6 +64,13 @@ It's built to **stay out of your way**. No sidebars full of tools you'll never u
 | **Connections** | Drag from the hover-dot on one card's edge to another to draw a curved arrow. |
 | **Threads** | Comment any node. Resolve when done. Threaded conversations attached to canvas content. |
 
+### 🤖 Copilot
+- **Generate anywhere** (`G`) — click a spot or drag a region, describe what you want, and get a mind map, flowchart, kanban board or sketch built from real, editable nodes.
+- **Chat with a selection** (`Cmd/Ctrl+J`) — select any items and ask about them. Copilot gets their text, arrows and layout plus a picture of how they look.
+- **Works the canvas itself** — it can create, edit, connect, rearrange, delete and look at the result, live for every collaborator.
+- **Handles free-tier limits** — when Gemini's per-minute limit is hit, it waits and carries on.
+- **One-click undo** per request, without touching anyone else's edits. Viewers can chat but Copilot can't edit for them.
+
 ### 🌐 Real-time collaboration
 - **Live cursors** with per-user colours and names — see exactly where your collaborators are looking.
 - **Conflict-free edits** via Yjs CRDTs over a Hocuspocus WebSocket — two people editing the same card never collide.
@@ -217,6 +224,8 @@ The vocabulary you'll work with on the canvas.
 | `I` | Image |
 | `L` | Link |
 | `D` | Draw (pen) |
+| `G` | Generate with Copilot |
+| `Cmd/Ctrl + J` | Copilot sidebar |
 | `Shift + drag` | Box-select |
 | `Shift + click` | Add to selection |
 | `M` | Open thread on selected node |
@@ -256,6 +265,18 @@ The vocabulary you'll work with on the canvas.
 | **Auth** | NextAuth v5 — Google OAuth, GitHub OAuth, email/password (bcrypt) |
 | **3D ambient** | React Three Fiber for the home-page background only — the canvas itself is plain 2D |
 
+### Copilot
+
+The browser runs the agent loop; the server only relays one model turn at a time. Tools therefore act on the live canvas store, so their edits sync and undo like anyone else's.
+
+| File | Role |
+|---|---|
+| `src/lib/ai/model.ts` | Provider-neutral message, tool and event types, and the `ModelAdapter` interface |
+| `src/lib/ai/gemini.ts` | The Gemini adapter. To add a provider, write one file like it and register it in `adapters.ts` |
+| `src/lib/ai/canvas-tools.ts` | The tool registry. Tools run against a small `CanvasPort` interface, so another host such as an MCP server can reuse them |
+| `src/lib/ai/layout.ts` | Mind map, flow, row and grid layouts. The model picks a layout; code picks coordinates |
+| `src/store/copilot-store.ts` | Chat state and the agent loop |
+
 ---
 
 ## 🚀 Quick start
@@ -293,6 +314,9 @@ NEXT_PUBLIC_HOCUSPOCUS_URL=ws://localhost:1234
 
 # Auth (generate with: npx auth secret)
 AUTH_SECRET=<32+ random bytes>
+
+# Copilot — free key from https://aistudio.google.com/apikey
+GEMINI_API_KEY=
 
 # Optional — Google OAuth
 AUTH_GOOGLE_ID=
@@ -389,7 +413,7 @@ PRs welcome. A couple of conventions baked into the codebase that are worth know
 - **Modals & popovers must portal to `document.body`** — `WorkspaceShell` has a `pointer-events-none` overlay that swallows clicks inside it.
 - **The world-transform wrapper is `pointer-events-none`** — children opt back in with `pointer-events-auto`.
 - **Mongoose schema changes need a full dev + hocuspocus restart** — hot-reload caches the old model.
-- **Tests, lint, typecheck** before pushing — `npx tsc --noEmit` and `npm run lint`.
+- **Tests, lint, typecheck** before pushing — `npm test`, `npx tsc --noEmit` and `npm run lint`.
 
 ---
 

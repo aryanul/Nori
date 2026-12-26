@@ -23,6 +23,13 @@ function buildSections(mod: "⌘" | "Ctrl"): Array<{
       ],
     },
     {
+      title: "Copilot",
+      items: [
+        { keys: ["G"], label: "Generate — click a spot or drag a region" },
+        { keys: [mod, "J"], label: "Open or close the copilot sidebar" },
+      ],
+    },
+    {
       title: "Selection",
       items: [
         { keys: ["Click"], label: "Select a node or connection" },

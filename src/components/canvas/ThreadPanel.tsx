@@ -112,6 +112,7 @@ export function ThreadPanel({ self }: Props) {
     <AnimatePresence>
       <motion.div
         key={node.id}
+        data-export-skip
         initial={{ opacity: 0, x: -8 }}
         animate={{ opacity: 1, x: 0 }}
         exit={{ opacity: 0, x: -8 }}

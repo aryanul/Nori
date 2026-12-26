@@ -13,6 +13,8 @@ import { ShortcutsHelp } from "@/components/canvas/ShortcutsHelp";
 import { CommandPalette } from "@/components/canvas/CommandPalette";
 import { ContextMenu } from "@/components/canvas/ContextMenu";
 import { ActivityPanel } from "@/components/canvas/ActivityPanel";
+import { CopilotPanel } from "@/components/copilot/CopilotPanel";
+import { GenerateLayer } from "@/components/copilot/GenerateLayer";
 import { WorkspaceHotkeys } from "@/components/workspace/WorkspaceHotkeys";
 import { FirstRunTutorial } from "@/components/workspace/FirstRunTutorial";
 import { SyncOverlay } from "@/components/workspace/SyncOverlay";
@@ -63,6 +65,9 @@ export function WorkspaceShell({ snapshot, viewer }: Props) {
         worldRef={worldRef}
       />
 
+      {/* Generate tool: pick a spot, then prompt. Sits under the toolbars. */}
+      <GenerateLayer />
+
       {/* Top bar — title, share, presence, user */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-4">
         <Toolbar
@@ -105,6 +110,9 @@ export function WorkspaceShell({ snapshot, viewer }: Props) {
 
       {/* Floating activity feed (toggle from Toolbar) */}
       <ActivityPanel />
+
+      {/* Copilot sidebar (toggle from Toolbar or Cmd+J) */}
+      <CopilotPanel />
 
       {/* First-run tutorial — once per workspace */}
       <FirstRunTutorial

@@ -194,6 +194,28 @@ export function CommandPalette({ onUndo, onRedo }: Props) {
       },
     ];
 
+    const copilotActions: Action[] = [
+      {
+        id: "copilot-open",
+        group: "Copilot",
+        label: "Ask Copilot",
+        shortcut: [mod.symbol, "J"],
+        run: () => {
+          setOpen(false);
+          useCanvasStore.getState().setCopilotOpen(true);
+        },
+      },
+    ];
+    if (!readOnly) {
+      copilotActions.push({
+        id: "copilot-generate",
+        group: "Copilot",
+        label: "Generate on canvas",
+        shortcut: ["G"],
+        run: () => setTool("generate"),
+      });
+    }
+
     const navActions: Action[] = [
       {
         id: "nav-home",
@@ -208,6 +230,7 @@ export function CommandPalette({ onUndo, onRedo }: Props) {
 
     return [
       ...toolActions,
+      ...copilotActions,
       ...editActions,
       ...selectActions,
       ...viewActions,

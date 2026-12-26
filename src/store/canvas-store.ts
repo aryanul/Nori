@@ -17,7 +17,25 @@ export type Tool =
   | "frame"
   | "image"
   | "link"
-  | "draw";
+  | "draw"
+  | "generate";
+
+/** A spot or region picked with the Generate tool, in world coordinates. */
+export type GenerateTarget = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+/** Per id: `null` deletes, a full record inserts, a partial one merges into the
+ *  existing record (and is skipped if that record is gone). */
+type TablePatch<T> = Record<string, T | Partial<T> | null>;
+export type CanvasPatch = {
+  nodes?: TablePatch<CanvasNode>;
+  connections?: TablePatch<Connection>;
+  threads?: TablePatch<NodeThread>;
+};
 
 const ACTIVITY_CAP = 200;
 
@@ -67,6 +85,8 @@ type CanvasState = {
   shortcutsOpen: boolean;
   commandPaletteOpen: boolean;
   activityPanelOpen: boolean;
+  copilotOpen: boolean;
+  generateTarget: GenerateTarget | null;
   // Which node's thread panel is currently open (null = none).
   openThreadNodeId: string | null;
   readOnly: boolean;
@@ -88,6 +108,8 @@ type CanvasState = {
   replaceActivities: (activities: Record<string, ActivityEvent>) => void;
   toggleActivityPanel: () => void;
   setActivityPanelOpen: (open: boolean) => void;
+  setCopilotOpen: (open: boolean) => void;
+  setGenerateTarget: (target: GenerateTarget | null) => void;
   openContextMenu: (
     screenX: number,
     screenY: number,
@@ -121,6 +143,7 @@ type CanvasState = {
   zoomAt: (factor: number, clientX: number, clientY: number) => void;
   resetViewport: () => void;
   flyToPoint: (worldX: number, worldY: number) => void;
+  fitToNodes: (ids: string[]) => void;
 
   setActiveTool: (tool: Tool) => void;
   toggleShortcuts: () => void;
@@ -134,7 +157,7 @@ type CanvasState = {
     strokeColor: string,
     strokeWidth: number,
   ) => string | null;
-  addNode: (node: CanvasNode) => void;
+  applyPatch: (patch: CanvasPatch) => void;
   moveNode: (id: string, x: number, y: number) => void;
   moveNodesBy: (ids: string[], dx: number, dy: number) => void;
   updateNodeContent: (
@@ -168,7 +191,7 @@ const MAX_SCALE = 4;
 const INITIAL_VIEWPORT: Viewport = { x: 0, y: 0, scale: 1 };
 
 let idCounter = 0;
-const nextId = (prefix: string) => {
+export const nextId = (prefix: string) => {
   idCounter += 1;
   return `${prefix}_${Date.now().toString(36)}_${idCounter}`;
 };
@@ -296,6 +319,8 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   shortcutsOpen: false,
   commandPaletteOpen: false,
   activityPanelOpen: false,
+  copilotOpen: false,
+  generateTarget: null,
   openThreadNodeId: null,
   readOnly: false,
   contextMenu: { visible: false },
@@ -321,14 +346,25 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       selectionRect: null,
       viewport: INITIAL_VIEWPORT,
       openThreadNodeId: null,
+      generateTarget: null,
       readOnly,
     }),
   setReadOnly: (readOnly) => set({ readOnly }),
   setCurrentActor: (actor) => set({ currentActor: actor }),
   replaceActivities: (activities) => set({ activities }),
   toggleActivityPanel: () =>
-    set((state) => ({ activityPanelOpen: !state.activityPanelOpen })),
+    set((state) => ({
+      activityPanelOpen: !state.activityPanelOpen,
+      copilotOpen: false,
+    })),
   setActivityPanelOpen: (open) => set({ activityPanelOpen: open }),
+  // Copilot and the activity feed share the right edge, so only one shows.
+  setCopilotOpen: (open) =>
+    set((state) => ({
+      copilotOpen: open,
+      activityPanelOpen: open ? false : state.activityPanelOpen,
+    })),
+  setGenerateTarget: (target) => set({ generateTarget: target }),
   openContextMenu: (screenX, screenY, variant) =>
     set({ contextMenu: { visible: true, screenX, screenY, variant } }),
   closeContextMenu: () => set({ contextMenu: { visible: false } }),
@@ -390,6 +426,58 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
           y: startVp.y + (targetY - startVp.y) * eased,
         },
       });
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  },
+
+  fitToNodes: (ids) => {
+    if (typeof window === "undefined") return;
+    const { nodes, copilotOpen, viewport: from } = get();
+    const targets = ids.map((id) => nodes[id]).filter(Boolean);
+    if (targets.length === 0) return;
+    const x0 = Math.min(...targets.map((n) => n.x));
+    const y0 = Math.min(...targets.map((n) => n.y));
+    const x1 = Math.max(...targets.map((n) => n.x + n.width));
+    const y1 = Math.max(...targets.map((n) => n.y + n.height));
+
+    // Visible canvas, minus the top bar, tool palette and copilot sidebar.
+    const pad = 48;
+    const top = 72;
+    const bottom = window.innerHeight - 88;
+    const right =
+      window.innerWidth - (copilotOpen && window.innerWidth >= 768 ? 400 : 0);
+    const scale = Math.max(
+      MIN_SCALE,
+      Math.min(
+        1,
+        (right - pad * 2) / (x1 - x0),
+        (bottom - top - pad) / (y1 - y0),
+      ),
+    );
+    const to: Viewport = {
+      scale,
+      x: right / 2 - ((x0 + x1) / 2) * scale,
+      y: (top + bottom) / 2 - ((y0 + y1) / 2) * scale,
+    };
+
+    const startTime = performance.now();
+    const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? 1
+      : 420;
+    let last = from;
+    const step = (now: number) => {
+      // The user grabbed the canvas mid-flight; leave them in control.
+      if (get().viewport !== last) return;
+      const t = Math.min(1, Math.max(0, (now - startTime) / duration));
+      const eased = 1 - Math.pow(1 - t, 3);
+      const mix = (a: number, b: number) => a + (b - a) * eased;
+      last = {
+        x: mix(from.x, to.x),
+        y: mix(from.y, to.y),
+        scale: mix(from.scale, to.scale),
+      };
+      set({ viewport: last });
       if (t < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -483,8 +571,67 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
     return id;
   },
 
-  addNode: (node) =>
-    set((state) => ({ nodes: { ...state.nodes, [node.id]: node } })),
+  // Batch write in a single update, so peers and undo see one change.
+  applyPatch: (patch) =>
+    set((state) => {
+      if (state.readOnly) return state;
+      const merge = <T extends { id: string }>(
+        table: Record<string, T>,
+        changes: TablePatch<T> = {},
+      ) => {
+        const out = { ...table };
+        for (const [id, change] of Object.entries(changes)) {
+          if (change === null) delete out[id];
+          else if (out[id]) out[id] = { ...out[id], ...change };
+          else if (change.id) out[id] = change as T;
+        }
+        return out;
+      };
+      const nodes = merge(state.nodes, patch.nodes);
+      const connections = merge(state.connections, patch.connections);
+      const threads = merge(state.threads, patch.threads);
+      for (const c of Object.values(connections)) {
+        if (!nodes[c.fromNodeId] || !nodes[c.toNodeId]) delete connections[c.id];
+      }
+      for (const t of Object.values(threads)) {
+        if (!nodes[t.nodeId]) delete threads[t.id];
+      }
+
+      let activities = state.activities;
+      for (const id of Object.keys(patch.nodes ?? {})) {
+        const before = state.nodes[id];
+        const after = nodes[id];
+        const kind =
+          !before && after
+            ? "node_created"
+            : before && !after
+              ? "node_deleted"
+              : before?.title !== after?.title || before?.body !== after?.body
+                ? "node_edited"
+                : null;
+        if (!kind) continue;
+        activities = appendActivity(
+          { ...state, activities },
+          {
+            kind,
+            targetNodeId: id,
+            targetNodeKind: (after ?? before).kind,
+            targetLabel: nodeLabel(after ?? before),
+          },
+        );
+      }
+      return {
+        nodes,
+        connections,
+        threads,
+        activities,
+        selectedNodeIds: state.selectedNodeIds.filter((id) => nodes[id]),
+        openThreadNodeId:
+          state.openThreadNodeId && nodes[state.openThreadNodeId]
+            ? state.openThreadNodeId
+            : null,
+      };
+    }),
 
   moveNode: (id, x, y) =>
     set((state) => {

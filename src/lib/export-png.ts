@@ -1,4 +1,4 @@
-import { toPng } from "html-to-image";
+import { toCanvas } from "html-to-image";
 import type { CanvasNode } from "@/types/canvas";
 
 function rectsOverlap(
@@ -39,21 +39,12 @@ export function expandFramesToContents(
 
 const EXPORT_PADDING = 32;
 const EXPORT_PIXEL_RATIO = 2;
-const EXPORT_BG = "#08090d";
 
 type ExportOpts = {
   filename?: string;
 };
 
-/**
- * Render the given nodes (and only the connections between them) to a PNG
- * and trigger a browser download.
- *
- * Implementation: capture the *world-transform wrapper* (which already contains
- * NodeCards + ConnectionsLayer + the dotted grid) and crop to the bounding
- * box of the target nodes. `filter` strips overlays + non-target elements
- * from the clone html-to-image walks.
- */
+/** Render the given nodes to a PNG and trigger a browser download. */
 export async function exportNodesAsPng(
   worldWrapper: HTMLElement,
   nodes: CanvasNode[],
@@ -63,7 +54,37 @@ export async function exportNodesAsPng(
     console.warn("[export-png] nothing to export");
     return;
   }
+  const canvas = await renderNodes(worldWrapper, nodes, () => EXPORT_PIXEL_RATIO);
+  triggerDownload(canvas.toDataURL(), opts.filename ?? "nori-export.png");
+}
 
+// Enough for a vision model to read card text, small enough to upload quickly.
+const SNAPSHOT_MAX_SIDE = 1600;
+
+/** Render the given nodes as a compact JPEG for the copilot to look at. */
+export async function snapshotNodes(
+  worldWrapper: HTMLElement,
+  nodes: CanvasNode[],
+): Promise<string> {
+  const canvas = await renderNodes(worldWrapper, nodes, (w, h) =>
+    Math.min(2, SNAPSHOT_MAX_SIDE / Math.max(w, h)),
+  );
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+
+/**
+ * Render the given nodes and only the connections between them.
+ *
+ * Implementation: capture the *world-transform wrapper* (which already contains
+ * NodeCards + ConnectionsLayer + the dotted grid) and crop to the bounding
+ * box of the target nodes. `filter` strips overlays + non-target elements
+ * from the clone html-to-image walks.
+ */
+async function renderNodes(
+  worldWrapper: HTMLElement,
+  nodes: CanvasNode[],
+  pixelRatio: (width: number, height: number) => number,
+): Promise<HTMLCanvasElement> {
   // Compute bounding box (in world coords)
   let minX = Infinity;
   let minY = Infinity;
@@ -125,11 +146,11 @@ export async function exportNodesAsPng(
     return true;
   };
 
-  const dataUrl = await toPng(worldWrapper, {
+  return toCanvas(worldWrapper, {
     width: bw,
     height: bh,
-    pixelRatio: EXPORT_PIXEL_RATIO,
-    backgroundColor: EXPORT_BG,
+    pixelRatio: pixelRatio(bw, bh),
+    backgroundColor: getComputedStyle(worldWrapper).getPropertyValue("--bg"),
     cacheBust: true,
     style: {
       transform: `translate(${-bx}px, ${-by}px)`,
@@ -137,8 +158,6 @@ export async function exportNodesAsPng(
     },
     filter,
   });
-
-  triggerDownload(dataUrl, opts.filename ?? "nori-export.png");
 }
 
 function triggerDownload(dataUrl: string, filename: string) {

@@ -170,7 +170,12 @@ export function InfiniteCanvas({
       return;
     }
 
-    if (activeTool !== "select" && activeTool !== "draw" && !readOnly) {
+    if (
+      activeTool !== "select" &&
+      activeTool !== "draw" &&
+      activeTool !== "generate" &&
+      !readOnly
+    ) {
       const { wx, wy } = screenToWorld(e.clientX, e.clientY);
       createNode(wx, wy, activeTool);
       setActiveTool("select");
@@ -302,7 +307,9 @@ export function InfiniteCanvas({
     // Double-click always creates whatever the active tool is, defaulting
     // to a card if we're in select or draw mode (no double-click stroke).
     const kind =
-      activeTool === "select" || activeTool === "draw" ? "card" : activeTool;
+      activeTool === "select" || activeTool === "draw" || activeTool === "generate"
+        ? "card"
+        : activeTool;
     createNode(wx, wy, kind);
     if (activeTool !== "select") setActiveTool("select");
   };

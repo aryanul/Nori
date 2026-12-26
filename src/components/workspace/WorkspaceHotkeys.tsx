@@ -43,6 +43,14 @@ export function WorkspaceHotkeys({ onUndo, onRedo }: Props) {
         return;
       }
 
+      // Copilot sidebar — also closes it while the composer has focus.
+      if (cmd && !e.shiftKey && (e.key === "j" || e.key === "J")) {
+        e.preventDefault();
+        const state = useCanvasStore.getState();
+        state.setCopilotOpen(!state.copilotOpen);
+        return;
+      }
+
       // Below this point we don't want to hijack typing. The `?` shortcut
       // is intentionally bound AFTER this check so users can still type a
       // literal "?" inside a node.
@@ -76,6 +84,8 @@ export function WorkspaceHotkeys({ onUndo, onRedo }: Props) {
         const state = useCanvasStore.getState();
         if (state.shortcutsOpen) {
           setShortcutsOpen(false);
+        } else if (state.generateTarget) {
+          state.setGenerateTarget(null);
         } else {
           clearSelection();
           setActiveTool("select");
@@ -103,9 +113,11 @@ export function WorkspaceHotkeys({ onUndo, onRedo }: Props) {
           i: "image",
           l: "link",
           d: "draw",
+          g: "generate",
         };
         const next = map[e.key.toLowerCase()];
-        if (next) {
+        const { readOnly } = useCanvasStore.getState();
+        if (next && !(next === "generate" && readOnly)) {
           e.preventDefault();
           setActiveTool(next);
         }

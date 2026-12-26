@@ -222,6 +222,8 @@ export function NodeCard({ node }: Props) {
           : dragging
             ? "cursor-grabbing shadow-[0_18px_50px_-12px_rgba(0,0,0,0.55)]"
             : "cursor-grab backdrop-blur-[6px] hover:border-[var(--node-card-border-hover)]",
+        // Strokes overlap; a frosted box would smear the ones underneath.
+        isDrawing && "backdrop-blur-none",
         // Selection
         isSelected &&
           "!border-[#7ad7ff]/70 shadow-[0_0_0_1px_rgba(122,215,255,0.55),0_18px_55px_-12px_rgba(122,215,255,0.30)]",
@@ -340,7 +342,7 @@ function StickyNodeContent({ node }: { node: CanvasNode }) {
         placeholder="Idea…"
         readOnly={readOnly}
         spellCheck={false}
-        style={{ color: node.color ? "#1a1404" : "var(--sticky-default-text)" }}
+        style={{ color: "var(--sticky-default-text)" }}
         className="h-full w-full cursor-text select-text resize-none border-none bg-transparent text-[13px] leading-snug outline-none placeholder:opacity-50"
       />
     </div>

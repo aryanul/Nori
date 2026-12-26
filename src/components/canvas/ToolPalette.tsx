@@ -1,6 +1,7 @@
 "use client";
 
 import { useCanvasStore, type Tool } from "@/store/canvas-store";
+import { SparkIcon } from "@/components/copilot/SparkIcon";
 import { cn } from "@/lib/cn";
 
 const TOOLS: Array<{
@@ -150,15 +151,22 @@ const TOOLS: Array<{
       </svg>
     ),
   },
+  {
+    id: "generate",
+    label: "Generate",
+    shortcut: "G",
+    icon: <SparkIcon />,
+  },
 ];
 
 export function ToolPalette() {
   const activeTool = useCanvasStore((s) => s.activeTool);
   const setActiveTool = useCanvasStore((s) => s.setActiveTool);
+  const readOnly = useCanvasStore((s) => s.readOnly);
 
   return (
     <div className="pointer-events-auto flex items-center gap-1 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-90)] p-1.5 backdrop-blur-xl shadow-[0_18px_50px_-15px_rgba(0,0,0,0.45)]">
-      {TOOLS.map((t) => {
+      {TOOLS.filter((t) => !readOnly || t.id !== "generate").map((t) => {
         const active = activeTool === t.id;
         return (
           <button
