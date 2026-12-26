@@ -4,20 +4,24 @@
 
 # Nori
 
-**An infinite, real-time spatial workspace for thinking together.**
+**An infinite canvas your team shares live, with an AI copilot that works on it with you.**
 
-Drop cards, sketch ideas, group them in frames, connect them with lines, comment in threads — all on a glassmorphic infinite canvas, synced live across every collaborator.
+Drop cards, sketch, group things in frames and connect them. Or ask Copilot to draw the whole diagram. Everyone on the canvas sees every change as it happens.
+
+**[Open Nori](https://nori.aryanul.site)**
 
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js&logoColor=white)](https://nextjs.org)
 [![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-47A248?logo=mongodb&logoColor=white)](https://www.mongodb.com/atlas)
 [![Yjs](https://img.shields.io/badge/Yjs-CRDT-7C3AED)](https://yjs.dev)
+[![Gemini](https://img.shields.io/badge/Gemini-Copilot-8E75B2?logo=googlegemini&logoColor=white)](https://ai.google.dev)
+[![MCP](https://img.shields.io/badge/MCP-server-555)](https://modelcontextprotocol.io)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
 
 <br/>
 
-<img src="template-brainstorm.png" alt="Nori workspace" width="820" />
+<img src="docs/images/hero.png" alt="Two people on one canvas with a mind map that Copilot made, and the shared Copilot chat beside it" width="920" />
 
 </div>
 
@@ -25,137 +29,90 @@ Drop cards, sketch ideas, group them in frames, connect them with lines, comment
 
 ## What is Nori?
 
-Nori is a **collaborative spatial workspace** — think the open-canvas energy of Figma's FigJam or Miro, but stripped down to a fast, opinionated core and rebuilt around a real-time CRDT so every move, edit, and cursor is shared instantly.
+Nori is a collaborative whiteboard in the spirit of FigJam and Miro, kept small and fast. Share a link and your team lands on the same canvas, each with their own cursor, colour and undo history.
 
-You start with an infinite dark canvas. Drop a card, paste an image, jot a sticky, sketch with the pen tool, group things in a dashed frame, draw an arrow between two nodes. Share the URL — your collaborators land on the same canvas with their own cursor, their own colour, and their own undo history.
-
-It's built to **stay out of your way**. No sidebars full of tools you'll never use, no modal dialogs for everyday actions. Just the canvas, a floating tool palette, and keyboard shortcuts for everything.
-
-<br/>
-
-<div align="center">
-<img src="empty-canvas.png" alt="Empty workspace" width="820" />
-<br/>
-<sub><i>An empty workspace — just the canvas, a header, and a floating tool palette. Double-click anywhere to start.</i></sub>
-</div>
-
-<br/>
-
-<div align="center">
-<img src="frame-connected.png" alt="Frame with connected nodes" width="720" />
-<br/>
-<sub><i>A frame grouping ideas, with arrows showing the flow between them.</i></sub>
-</div>
+Its copilot works on the canvas itself. It makes diagrams from normal, editable items, sees what you have selected, remembers what the team decided, and keeps each person's work separate. Other AI agents, such as Claude Code or Cursor, can join through MCP.
 
 ---
 
-## ✨ Features
-
-### 🎨 Canvas primitives
-
-| | |
-|---|---|
-| **Cards** | Title + body. Your everyday note. |
-| **Stickies** | Coloured short notes — yellow, pink, blue, green, amber. |
-| **Frames** | Translucent dashed regions that group nodes. Drag the frame, everything inside moves with it. |
-| **Images** | Drop a file, paste from clipboard, or upload. |
-| **Links** | Paste a URL, get an Open Graph preview automatically. |
-| **Drawings** | Freehand pen tool — smoothed strokes captured as nodes. |
-| **Connections** | Drag from the hover-dot on one card's edge to another to draw a curved arrow. |
-| **Threads** | Comment any node. Resolve when done. Threaded conversations attached to canvas content. |
-
-### 🤖 Copilot
-- **Generate anywhere** (`G`) — click a spot or drag a region, describe what you want, and get a mind map, flowchart, kanban board or sketch built from real, editable nodes.
-- **Chat with a selection** (`Cmd/Ctrl+J`) — select any items and ask about them. Copilot gets their text, arrows and layout plus a picture of how they look.
-- **Works the canvas itself** — it can create, edit, connect, rearrange, delete and look at the result, live for every collaborator.
-- **One shared chat** — everyone on a canvas sees the same conversation stream in, with names. Prompts queue and run one at a time, and finish even if you close the tab.
-- **Keeps work apart** — Copilot knows who made what. "Tidy up the flowchart" means yours; a teammate's items change only if you ask for them. A label on the canvas shows where it's working and for whom.
-- **Memory** — Copilot remembers goals, decisions and preferences per canvas ([mem0](https://github.com/mem0ai/mem0)), replaces them when they change, and keeps a summary of what's on the canvas. The **Memory** button lists them, with edit, delete and a history of changes.
-- **Handles free-tier limits** — when Gemini's per-minute limit is hit, it waits and carries on.
-- **One-click undo** per request, without touching anyone else's edits. Viewers can chat but Copilot can't edit for them.
-
-### 🔌 Connect AI agents (MCP)
-- **Settings → Connect AI agents** creates a personal access token and gives paste-ready setup for Claude Code, Cursor, curl, TypeScript and Python.
-- Agents use the same canvas tools as Copilot at `/api/mcp`, with your permissions, and their edits appear live.
-
-### 🌐 Real-time collaboration
-- **Live cursors** with per-user colours and names — see exactly where your collaborators are looking.
-- **Conflict-free edits** via Yjs CRDTs over a Hocuspocus WebSocket — two people editing the same card never collide.
-- **Per-user undo / redo** — `Cmd/Ctrl+Z` reverses *your* edits, not someone else's.
-- **Presence pills** in the top bar showing who's currently in the workspace.
-- **Share links** with two scopes — *edit invite* and *view-only* — each backed by a regenerable token.
-
-### 🧭 Get around faster
-- **Infinite canvas** — pan with drag, zoom with scroll, pinch-to-zoom on touch devices, two-finger pan.
-- **Command palette** (`Cmd/Ctrl+K`) — fuzzy-search every action.
-- **Keyboard shortcuts** for every tool (V/C/S/F/I/L/D) and operation (press `?` for the full list).
-- **Zen mode** (`Z`) — hide everything but the canvas.
-- **Box-select** with shift-drag, multi-select with shift-click.
-- **Templates** — start blank, or seed with a *Brainstorm* / *Roadmap* layout.
-
-### 📋 Workspace lifecycle
-- **Workspaces** — create, rename, share, delete. Stored in MongoDB Atlas.
-- **Activity feed** — per-workspace timeline of "X created a card", "Y edited Z", "A commented on B" for async catch-up.
-- **Export** — capture the canvas as a PNG via the right-click menu.
-- **Read-only mode** — viewers see a faint amber top strip, suppressed hover affordances, and a `View only` badge.
-- **Per-workspace onboarding** — a contextual tutorial on first visit, with template-aware tips for brainstorm and roadmap.
-
-### 📱 Touch & mobile
-- Pinch-to-zoom and two-finger pan via multi-pointer tracking.
-- Tap targets bumped to ≥44px on coarse pointers.
-- Tool palette collapses to icon-only on narrow viewports.
-
----
-
-## 🧩 Primitives
-
-The vocabulary you'll work with on the canvas.
+## 🤖 Copilot
 
 <table>
 <tr>
-<td width="50%" align="center">
-<img src="card-closeup.png" alt="Card close-up" />
+<td width="50%" align="center" valign="top">
+<img src="docs/images/generate.png" alt="A region dragged out on the canvas with a prompt box under it" />
 <br/>
-<sub><b>Card</b> — soft glass border with a glowing logo image. Title + body + anything you paste in.</sub>
+<sub><b>Generate anywhere</b> (<code>G</code>). Click a spot or drag a region, then describe what you want: a mind map, flowchart, kanban board or sketch.</sub>
 </td>
-<td width="50%" align="center">
-<img src="frame-card-content.png" alt="Cards inside a frame" />
+<td width="50%" align="center" valign="top">
+<img src="docs/images/chat-selection.png" alt="A selected card, with a table answering a question about it in the chat" />
 <br/>
-<sub><b>Cards in a frame</b> — typed content stays clean against the dotted background.</sub>
-</td>
-</tr>
-<tr>
-<td width="50%" align="center">
-<img src="frame-with-cards.png" alt="Frame grouping cards" />
-<br/>
-<sub><b>Frame</b> — a dashed region groups its children; drag it and everything moves together.</sub>
-</td>
-<td width="50%" align="center">
-<img src="empty-frame.png" alt="Empty frame" />
-<br/>
-<sub><b>Empty frame</b> — a region waiting to be filled.</sub>
+<sub><b>Chat with a selection</b> (<code>Cmd/Ctrl+J</code>). Copilot gets the text, arrows and layout, plus a picture of how it looks.</sub>
 </td>
 </tr>
 <tr>
-<td width="50%" align="center">
-<img src="node-selected.png" alt="Selected node" />
+<td width="50%" align="center" valign="top">
+<img src="docs/images/copilot-working.png" alt="A dashed box labelled Copilot for Leo Park around a flowchart" />
 <br/>
-<sub><b>Selection</b> — selected nodes get a cyan halo and handles.</sub>
+<sub><b>See where it works.</b> A label and a dashed box show everyone what Copilot is changing, and for whom.</sub>
 </td>
-<td width="50%" align="center">
-<img src="frame-with-logo.png" alt="Frame containing an image" />
+<td width="50%" align="center" valign="top">
+<img src="docs/images/memory.png" alt="The memory window with a canvas summary and three remembered facts" />
 <br/>
-<sub><b>Images</b> — paste a screenshot or drop a file; it lands as a node like anything else.</sub>
-</td>
-</tr>
-<tr>
-<td colspan="2" align="center">
-<img src="hero-card-logo.png" alt="Card with branded image" width="380" />
-<br/>
-<sub><b>Mixing primitives</b> — image nodes and cards live side by side, all on the same canvas.</sub>
+<sub><b>Memory.</b> Goals and decisions, plus a summary of the canvas. Edit or delete anything it has kept.</sub>
 </td>
 </tr>
 </table>
+
+- **One shared chat.** Everyone sees the same conversation, with names, as replies are typed out. Prompts queue and run one at a time, and finish even if you close the tab.
+- **Your work stays yours.** Copilot knows who made what. "Tidy up the flowchart" means your flowchart; it changes a teammate's items only when asked to.
+- **Diagrams stay readable.** Ask it to expand a flow and the whole diagram is laid out again, in the same direction.
+- **One-click undo** for each request, without touching anyone else's edits.
+- **Memory that keeps up.** New decisions replace old ones, and a history shows what changed. Notes are stored with [mem0](https://github.com/mem0ai/mem0) in your own database.
+- **Runs on Gemini's free tier.** At the per-minute limit it waits, then carries on.
+- **Viewers can ask questions**, but Copilot won't edit the canvas for them.
+
+### 🔌 Connect other AI agents (MCP)
+
+<div align="center">
+<img src="docs/images/mcp.png" alt="The Connect AI agents window with a hidden token and a Claude Code command" width="720" />
+</div>
+
+**Settings → Connect AI agents** creates a personal access token and gives you ready-to-paste setup for Claude Code, Cursor and other MCP clients, curl, TypeScript and Python. Agents get the canvas tools Copilot uses, act with your permissions, and their edits show up live. Tokens can be revoked at any time.
+
+---
+
+## ✨ The canvas
+
+<div align="center">
+<img src="docs/images/canvas-items.png" alt="A frame with two linked cards, two stickies, an image, a link preview and a pen drawing" width="820" />
+</div>
+
+| | |
+|---|---|
+| **Cards** | A title and text. |
+| **Stickies** | Short coloured notes. |
+| **Frames** | Regions that group items. Drag the frame and everything inside moves with it. |
+| **Images** | Drop a file, paste from the clipboard, or upload. |
+| **Links** | Paste a URL to get a preview. |
+| **Drawings** | A freehand pen with smoothed strokes. |
+| **Arrows** | Drag from the dot on an item's edge to another item. Arrows find their own way around whatever is in between. |
+| **Comments** | A thread on any item. Resolve it when you're done. |
+
+### 🌐 Working together
+- **Live cursors** with everyone's real name and colour.
+- **Edits that merge.** Changes sync through Yjs, a CRDT, over a Hocuspocus WebSocket.
+- **Your own undo.** `Cmd/Ctrl+Z` reverses your edits, not someone else's.
+- **Share links** for editing or viewing only. Regenerate a link to turn off the old one.
+- **Activity feed** of who added, edited and commented on what.
+
+### 🧭 Getting around
+- Drag to pan, scroll to zoom, or use two fingers on a touch screen.
+- **Command palette** (`Cmd/Ctrl+K`) and a [shortcut](#️-keyboard-shortcuts) for every tool.
+- **Zen mode** (`Z`) hides everything but the canvas.
+- **Light and dark themes**, or follow your system.
+- **PNG export** of a selection or the whole canvas.
+- **Templates:** blank, brainstorm or project roadmap, each with tips on your first visit.
 
 ---
 
@@ -163,58 +120,63 @@ The vocabulary you'll work with on the canvas.
 
 <table>
 <tr>
-<td width="50%" align="center">
-<img src="home.png" alt="Workspace dashboard" />
+<td width="50%" align="center" valign="top">
+<img src="docs/images/home.png" alt="The Nori home page with three templates" />
 <br/>
-<sub><b>Dashboard</b> — pick a template, jump into a recent workspace, or start blank.</sub>
+<sub><b>Home.</b> Start blank, pick a template, or return to a workspace.</sub>
 </td>
-<td width="50%" align="center">
-<img src="login-screen.png" alt="Sign in" />
+<td width="50%" align="center" valign="top">
+<img src="docs/images/roadmap.png" alt="A board with Backlog, In progress and Shipped columns" />
 <br/>
-<sub><b>Sign in</b> — email/password, Google, or GitHub (coming).</sub>
-</td>
-</tr>
-<tr>
-<td width="50%" align="center">
-<img src="template-roadmap.png" alt="Project roadmap template" />
-<br/>
-<sub><b>Roadmap template</b> — Backlog · In progress · Shipped, ready to fill in.</sub>
-</td>
-<td width="50%" align="center">
-<img src="template-tip-frame.png" alt="Template tip — frames" />
-<br/>
-<sub><b>Contextual tips</b> — template-aware nudges on first visit.</sub>
+<sub><b>Project roadmap template.</b> Three columns, ready to fill in.</sub>
 </td>
 </tr>
 <tr>
-<td width="50%" align="center">
-<img src="template-tip-connect.png" alt="Template tip — connect" />
+<td width="50%" align="center" valign="top">
+<img src="docs/images/queue.png" alt="One prompt running and a second marked as queued" />
 <br/>
-<sub><b>Onboarding flow</b> — successive tips teach connections, frames, and stickies in context.</sub>
+<sub><b>Shared queue.</b> Two people asked at once; the second waits its turn.</sub>
 </td>
-<td width="50%" align="center">
-<img src="share-modal.png" alt="Share modal" />
+<td width="50%" align="center" valign="top">
+<img src="docs/images/comments.png" alt="A comment thread open next to a card" />
 <br/>
-<sub><b>Share</b> — edit-invite or view-only links, each with a regenerable token.</sub>
-</td>
-</tr>
-<tr>
-<td width="50%" align="center">
-<img src="activity-feed.png" alt="Activity feed" />
-<br/>
-<sub><b>Activity feed</b> — async catch-up on what changed and who did it.</sub>
-</td>
-<td width="50%" align="center">
-<img src="context-menu-export.png" alt="Right-click menu" />
-<br/>
-<sub><b>Right-click menu</b> — comment, export selection as PNG, delete.</sub>
+<sub><b>Comments.</b> Discuss an item right where it is.</sub>
 </td>
 </tr>
 <tr>
-<td colspan="2" align="center">
-<img src="light-mode.png" alt="Light theme" width="640" />
+<td width="50%" align="center" valign="top">
+<img src="docs/images/activity.png" alt="The activity feed beside a canvas" />
 <br/>
-<sub><b>Light theme</b> — the same canvas, in daylight.</sub>
+<sub><b>Activity.</b> Catch up on what changed and who did it.</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<img src="docs/images/share.png" alt="The share window with an edit link and the people who have access" />
+<br/>
+<sub><b>Share.</b> Edit or view-only links, and who has access.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<img src="docs/images/command-palette.png" alt="The command palette listing tools and Copilot actions" />
+<br/>
+<sub><b>Command palette.</b> Every action, from the keyboard.</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<img src="docs/images/context-menu.png" alt="The right-click menu on a card" />
+<br/>
+<sub><b>Right-click menu.</b> Ask Copilot, comment, export or delete.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<img src="docs/images/zen.png" alt="A canvas with no toolbars" />
+<br/>
+<sub><b>Zen mode.</b> Just the canvas.</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<img src="docs/images/light.png" alt="The launch mind map in the light theme" />
+<br/>
+<sub><b>Light theme.</b> The same canvas, in daylight.</sub>
 </td>
 </tr>
 </table>
@@ -250,26 +212,33 @@ The vocabulary you'll work with on the canvas.
 
 ## 🏗️ Architecture
 
+```mermaid
+flowchart LR
+    B["Browser<br/>React 19, Zustand, Yjs"]
+    N["Next.js app<br/>pages, sign-in, MCP endpoint"]
+    H["Sync server<br/>Hocuspocus, Copilot agent"]
+    M[("MongoDB")]
+    G["Gemini API"]
+    A["Other AI agents"]
+
+    B <-->|"pages and actions"| N
+    B <-->|"live edits and chat"| H
+    A -->|"MCP"| N
+    N -->|"agent edits"| H
+    N <--> M
+    H <--> M
+    H --> G
 ```
-┌────────────────────┐    HTTPS / Server Actions    ┌──────────────────┐
-│  Next.js 16 (App)  │ ──────────────────────────▶  │  MongoDB Atlas   │
-│  React 19 + Zustand│ ◀──────────────────────────  │  (auth, snapshots)
-└────────┬───────────┘                              └────────┬─────────┘
-         │                                                   ▲
-         │ Yjs updates                                       │ debounced
-         │ over WSS                                          │ persistence
-         ▼                                                   │
-┌────────────────────┐                              ┌────────┴─────────┐
-│   Hocuspocus       │ ─────────────────────────▶   │  Node/Conn/Thread│
-│   sync server      │                              │  Activity models │
-└────────────────────┘                              └──────────────────┘
-```
+
+The canvas lives in a Yjs document on the sync server, which saves it to MongoDB. Copilot runs on that same server.
 
 | Layer | Tech |
 |---|---|
 | **Frontend** | Next.js 16 (App Router), React 19, TypeScript 5, Tailwind v4, Framer Motion |
 | **State** | Zustand store, Yjs for shared state, custom realtime hook bridging the two |
 | **Realtime** | Hocuspocus server + provider over WebSocket, awareness for cursors |
+| **AI** | Gemini through `@google/genai`, mem0 for memory, the MCP SDK, Streamdown for live markdown |
+| **Layout** | dagre for flowcharts, plus a custom A* router for arrows |
 | **Data** | MongoDB Atlas via Mongoose, with `nori` database |
 | **Auth** | NextAuth v5 — Google OAuth, GitHub OAuth, email/password (bcrypt) |
 | **3D ambient** | React Three Fiber for the home-page background only — the canvas itself is plain 2D |
@@ -284,6 +253,7 @@ The sync server runs the agent, right next to the live canvas document. Tools ed
 | `src/lib/ai/gemini.ts` | The Gemini adapter. To add a provider, write one file like it and register it in `adapters.ts` |
 | `src/lib/ai/canvas-tools.ts` | The tool registry. Tools run against a small `CanvasPort` interface, shared by Copilot and the MCP server |
 | `src/lib/ai/layout.ts` | Mind map, flow, row and grid layouts. The model picks a layout; code picks coordinates |
+| `src/lib/canvas/router.ts` | Routes arrows around items. Used for every arrow, not just Copilot's |
 | `src/lib/copilot/queue.ts` | The shared chat and its queue. Runs on the sync server, the only writer |
 | `src/lib/copilot/agent.ts` | The agent loop: one prompt, start to finish |
 | `src/store/copilot-store.ts` | The browser's side: sends prompts, takes pictures, undoes |
@@ -295,15 +265,16 @@ The sync server runs the agent, right next to the live canvas document. Tools ed
 ## 🚀 Quick start
 
 ### 1. Prerequisites
-- **Node 20+** and **npm**
+- **Node 20.9+** and **npm**
 - A **MongoDB** connection string (local or [Atlas](https://www.mongodb.com/atlas))
+- (Optional) A free **[Gemini API key](https://aistudio.google.com/apikey)** for Copilot. On the free tier, Google may use prompts to improve its products
 - (Optional) **Google / GitHub OAuth credentials** for social login
 
 ### 2. Install
 
 ```bash
-git clone https://github.com/<your-org>/nori.git
-cd nori
+git clone https://github.com/aryanul/Nori.git
+cd Nori
 npm install
 ```
 
@@ -312,10 +283,10 @@ npm install
 Copy the template and fill in your secrets:
 
 ```bash
-cp .env.example .env.local  # or just edit the existing .env.local
+cp .env.example .env.local
 ```
 
-Required vars in `.env.local`:
+The variables that matter in `.env.local`:
 
 ```ini
 # MongoDB
@@ -363,15 +334,15 @@ Open [http://localhost:3000](http://localhost:3000) and sign in.
 | Service | Used for | Notes |
 |---|---|---|
 | **Vercel** | Next.js app | Standard Next.js deploy. Set all `AUTH_*` + `MONGODB_URI` + `NEXT_PUBLIC_HOCUSPOCUS_URL` + `GEMINI_API_KEY` env vars. |
-| **Render** | Hocuspocus server | Web Service running `npm run hocuspocus`. Use the `wss://` URL from Render as `NEXT_PUBLIC_HOCUSPOCUS_URL`. Needs `MONGODB_URI`, `AUTH_SECRET` and `GEMINI_API_KEY`: Copilot runs here. Redeploy it together with the app. |
+| **Render** | Hocuspocus server | Docker web service, set up in `render.yaml`. Use the `wss://` URL from Render as `NEXT_PUBLIC_HOCUSPOCUS_URL`. Needs `MONGODB_URI`, `AUTH_SECRET` and `GEMINI_API_KEY`: Copilot runs here. Redeploy it together with the app. |
 | **MongoDB Atlas** | Database | Allow Vercel + Render egress IPs (or `0.0.0.0/0` for the free tier). |
 
-On free-tier Render the Hocuspocus container sleeps when idle, so the first connection after a quiet period takes up to ~30s while the server wakes. Nori covers this with a polite overlay rather than a dead canvas:
+On free-tier Render the Hocuspocus container sleeps when idle, so the first connection after a quiet period takes up to ~30s while the server wakes. Nori shows an overlay until it's ready:
 
 <div align="center">
-<img src="sync-overlay.png" alt="Sync overlay during cold start" width="720" />
+<img src="docs/images/sync-overlay.png" alt="The overlay shown while the sync server wakes up" width="720" />
 <br/>
-<sub><i>Cold-start overlay — elapsed timer included, edits queue until the socket is up.</i></sub>
+<sub><i>The canvas stays blocked until the connection is up, so no edit gets lost.</i></sub>
 </div>
 
 For Google OAuth, add to **Authorized redirect URIs** in Google Cloud Console:
@@ -395,26 +366,25 @@ npx tsx scripts/wipe-db.ts    # drop every collection in the nori database
 
 ```
 nori/
-├── server/
-│   └── hocuspocus.ts        # WebSocket realtime server (separate process)
+├── server/hocuspocus.ts     # Sync server: live edits, saving, Copilot (separate process)
 ├── src/
-│   ├── app/                 # Next.js App Router pages + API routes
+│   ├── app/                 # Pages and API routes (auth, MCP, memory)
 │   ├── components/
-│   │   ├── canvas/          # InfiniteCanvas, NodeCard, ToolPalette, …
-│   │   ├── workspace/       # Shell, hotkeys, tutorial, share modal
-│   │   └── ui/              # Toolbar, presence bar, toasts
-│   ├── hooks/               # use-realtime, use-workspace-hotkeys, …
+│   │   ├── canvas/          # The canvas, its items, arrows and tools
+│   │   ├── copilot/         # Chat panel, generate tool, memory window
+│   │   ├── workspace/       # Shell, hotkeys, sharing, settings
+│   │   └── ui/              # Toolbar, presence bar, dialogs
+│   ├── hooks/               # Realtime connection, theme, typing effect
 │   ├── lib/
-│   │   ├── actions/         # Server actions (workspace CRUD)
+│   │   ├── ai/              # Model adapters, canvas tools, layouts, memory
+│   │   ├── canvas/          # Arrow routing
+│   │   ├── copilot/         # Shared queue and agent loop
+│   │   ├── mcp/             # MCP server
 │   │   ├── models/          # Mongoose schemas
-│   │   ├── realtime/        # Yjs provider, identity, JWT tokens
-│   │   └── templates.ts     # Blank / Brainstorm / Roadmap seeds
-│   ├── store/
-│   │   └── canvas-store.ts  # Zustand store — single source of truth
-│   └── types/
-│       └── canvas.ts        # Shared canvas types
-└── scripts/
-    └── wipe-db.ts
+│   │   └── realtime/        # Yjs provider, identity, tokens
+│   └── store/               # Canvas and Copilot state (Zustand)
+├── docs/images/             # README pictures
+└── scripts/wipe-db.ts
 ```
 
 ---
