@@ -9,12 +9,14 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test src/lib/ai/*.test.ts"
+    "test": "tsx --test src/lib/ai/*.test.ts src/lib/copilot/*.test.ts"
   },
   "dependencies": {
     "@auth/mongodb-adapter": "^3.11.2",
+    "@google/genai": "^1.52.0",
     "@hocuspocus/provider": "^4.0.0",
     "@hocuspocus/server": "^4.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "bcryptjs": "^3.0.3",
@@ -24,11 +26,13 @@
     "gsap": "^3.15.0",
     "html-to-image": "^1.11.13",
     "jose": "^6.2.3",
+    "mem0ai": "^3.3.1",
     "mongoose": "^9.6.2",
     "next": "16.2.6",
     "next-auth": "^5.0.0-beta.31",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "streamdown": "^2.8.4",
     "tailwind-merge": "^3.6.0",
     "three": "^0.184.0",
     "y-webrtc": "^10.3.0",
@@ -48,5 +52,10 @@
     "tailwindcss": "^4",
     "tsx": "^4.22.0",
     "typescript": "^5"
+  },
+  "overrides": {
+    "mem0ai": {
+      "mongodb": "6.21.0"
+    }
   }
 }

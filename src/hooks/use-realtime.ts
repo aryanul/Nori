@@ -8,7 +8,9 @@ import {
   LOCAL_ORIGIN,
   type RealtimeEntry,
 } from "@/lib/realtime/yjs-provider";
-import { getOrCreateUserIdentity } from "@/lib/realtime/identity";
+import { legacyIdentityId } from "@/lib/realtime/identity";
+import { syncObjectToYMap, ymapToObject } from "@/lib/realtime/ymap";
+import { attachCopilot } from "@/store/copilot-store";
 import { useCanvasStore } from "@/store/canvas-store";
 import type {
   ActivityEvent,
@@ -29,38 +31,12 @@ export type RealtimeStatus =
 
 type UseRealtimeResult = {
   ready: boolean;
-  self: UserIdentity | null;
   peers: PeerState[];
   publishCursor: RemoteCursorPublisher;
   status: RealtimeStatus;
   undo: () => void;
   redo: () => void;
 };
-
-function syncObjectToYMap<T extends { id: string }>(
-  map: Y.Map<T>,
-  obj: Record<string, T>,
-) {
-  for (const id in obj) {
-    const existing = map.get(id);
-    if (!existing || JSON.stringify(existing) !== JSON.stringify(obj[id])) {
-      map.set(id, obj[id]);
-    }
-  }
-  for (const id of Array.from(map.keys())) {
-    if (!(id in obj)) {
-      map.delete(id);
-    }
-  }
-}
-
-function ymapToObject<T>(map: Y.Map<T>): Record<string, T> {
-  const out: Record<string, T> = {};
-  map.forEach((value, key) => {
-    out[key] = value;
-  });
-  return out;
-}
 
 async function fetchRealtimeToken(
   workspaceId: string,
@@ -84,8 +60,44 @@ async function fetchRealtimeToken(
   }
 }
 
-export function useRealtime(workspaceId: string | null): UseRealtimeResult {
-  const [self, setSelf] = useState<UserIdentity | null>(null);
+/** Puts the account's real name on what this browser once signed with a made-up
+ *  one. */
+function claimLegacyWork(self: UserIdentity) {
+  const legacyId = legacyIdentityId();
+  const store = useCanvasStore.getState();
+  if (!legacyId || store.readOnly) return;
+  const activities = Object.values(store.activities).filter((a) => a.actorId === legacyId);
+  if (activities.length > 0) {
+    const mine = { actorId: self.id, actorName: self.name, actorColor: self.color };
+    store.replaceActivities({
+      ...store.activities,
+      ...Object.fromEntries(activities.map((a) => [a.id, { ...a, ...mine }])),
+    });
+  }
+  const threads = Object.values(store.threads).filter((t) =>
+    t.messages.some((m) => m.authorId === legacyId),
+  );
+  if (threads.length > 0) {
+    const mine = { authorId: self.id, authorName: self.name, authorColor: self.color };
+    store.replaceThreads({
+      ...store.threads,
+      ...Object.fromEntries(
+        threads.map((t) => [
+          t.id,
+          {
+            ...t,
+            messages: t.messages.map((m) => (m.authorId === legacyId ? { ...m, ...mine } : m)),
+          },
+        ]),
+      ),
+    });
+  }
+}
+
+export function useRealtime(
+  workspaceId: string | null,
+  self: UserIdentity,
+): UseRealtimeResult {
   const [peers, setPeers] = useState<PeerState[]>([]);
   const [ready, setReady] = useState(false);
   const [signalingConnected, setSignalingConnected] = useState(false);
@@ -94,20 +106,16 @@ export function useRealtime(workspaceId: string | null): UseRealtimeResult {
   const entryRef = useRef<RealtimeEntry | null>(null);
   const applyingRemoteRef = useRef(false);
   const undoManagerRef = useRef<Y.UndoManager | null>(null);
+  const { id: selfId, name: selfName, color: selfColor } = self;
 
   useEffect(() => {
     if (!workspaceId) return;
     setAuthFailed(false);
 
-    const identity = getOrCreateUserIdentity();
-    setSelf(identity);
     // Make the local user available to the store so action sites can attribute
     // activity events without needing access to the realtime hook directly.
-    useCanvasStore.getState().setCurrentActor({
-      id: identity.id,
-      name: identity.name,
-      color: identity.color,
-    });
+    const identity: UserIdentity = { id: selfId, name: selfName, color: selfColor };
+    useCanvasStore.getState().setCurrentActor(identity);
 
     let cancelled = false;
     let teardown: (() => void) | null = null;
@@ -128,7 +136,7 @@ export function useRealtime(workspaceId: string | null): UseRealtimeResult {
 
       const entry = acquireProvider(workspaceId, token);
       entryRef.current = entry;
-      const { doc, provider, nodesMap, connectionsMap, threadsMap, activitiesMap } =
+      const { doc, provider, nodesMap, connectionsMap, threadsMap, activitiesMap, copilotMap } =
         entry;
       const awareness = provider.awareness;
       if (!awareness) {
@@ -151,7 +159,11 @@ export function useRealtime(workspaceId: string | null): UseRealtimeResult {
 
       // 1. Seed Y.Maps from current Zustand state — only if empty
       const currentState = useCanvasStore.getState();
-      if (
+      // Viewers never write, not even this: the server would refuse it, leaving
+      // their copy out of step with everyone else's.
+      if (currentState.readOnly) {
+        // The first sync fills the store.
+      } else if (
         nodesMap.size === 0 &&
         connectionsMap.size === 0 &&
         threadsMap.size === 0 &&
@@ -256,7 +268,7 @@ export function useRealtime(workspaceId: string | null): UseRealtimeResult {
         lastConnections = state.connections;
         lastThreads = state.threads;
         lastActivities = state.activities;
-        if (applyingRemoteRef.current) return;
+        if (applyingRemoteRef.current || state.readOnly) return;
         doc.transact(() => {
           if (changedNodes) syncObjectToYMap(nodesMap, state.nodes);
           if (changedConnections)
@@ -299,9 +311,15 @@ export function useRealtime(workspaceId: string | null): UseRealtimeResult {
       };
       provider.on("authenticationFailed", onAuthFailure);
 
+      const detachCopilot = attachCopilot(provider, copilotMap);
+      const onSynced = () => claimLegacyWork(identity);
+      provider.on("synced", onSynced);
+
       setReady(true);
 
       teardown = () => {
+        detachCopilot();
+        provider.off("synced", onSynced);
         undoManager.destroy();
         undoManagerRef.current = null;
         nodesMap.unobserve(onNodesChange);
@@ -328,7 +346,7 @@ export function useRealtime(workspaceId: string | null): UseRealtimeResult {
       setSignalingConnected(false);
       setGraceExpired(false);
     };
-  }, [workspaceId]);
+  }, [workspaceId, selfId, selfName, selfColor]);
 
   const publishCursor: RemoteCursorPublisher = (worldX, worldY) => {
     const entry = entryRef.current;
@@ -357,5 +375,5 @@ export function useRealtime(workspaceId: string | null): UseRealtimeResult {
             ? "connecting"
             : "offline";
 
-  return { ready, self, peers, publishCursor, status, undo, redo };
+  return { ready, peers, publishCursor, status, undo, redo };
 }

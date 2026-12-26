@@ -13,6 +13,8 @@ import { NodeModel } from "@/lib/models/node";
 import { ConnectionModel } from "@/lib/models/connection";
 import { ThreadModel } from "@/lib/models/thread";
 import { ActivityModel } from "@/lib/models/activity";
+import { CopilotEntryModel } from "@/lib/models/copilot-entry";
+import { deleteWorkspaceMemory } from "@/lib/ai/memory";
 import {
   userCanAccessWorkspace,
   userCanEditWorkspace,
@@ -550,6 +552,8 @@ export async function deleteWorkspace(
     ConnectionModel.deleteMany({ workspaceId: ws._id }),
     ThreadModel.deleteMany({ workspaceId: ws._id }),
     ActivityModel.deleteMany({ workspaceId: ws._id }),
+    CopilotEntryModel.deleteMany({ workspaceId: ws._id }),
+    deleteWorkspaceMemory(workspaceId),
     Workspace.deleteOne({ _id: ws._id }),
   ]);
 

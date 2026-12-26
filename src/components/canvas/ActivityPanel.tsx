@@ -4,24 +4,8 @@ import { useMemo } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useCanvasStore } from "@/store/canvas-store";
+import { relativeTime } from "@/lib/relative-time";
 import type { ActivityEvent, NodeKind } from "@/types/canvas";
-
-function relTime(iso: string): string {
-  const t = new Date(iso).getTime();
-  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
-  if (s < 5) return "just now";
-  if (s < 60) return `${s}s ago`;
-  const m = Math.round(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.round(h / 24);
-  if (d < 7) return `${d}d ago`;
-  return new Date(iso).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
-}
 
 function dayKey(iso: string): string {
   const d = new Date(iso);
@@ -182,7 +166,7 @@ export function ActivityPanel() {
                               )}
                             </p>
                             <p className="text-[10px] text-[var(--ink-4)]">
-                              {relTime(ev.createdAt)}
+                              {relativeTime(ev.createdAt)}
                             </p>
                           </div>
                         </li>

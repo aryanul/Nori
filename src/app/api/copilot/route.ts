@@ -1,17 +1,12 @@
 import { NextResponse } from "next/server";
-import mongoose from "mongoose";
 import { z } from "zod";
 import { auth } from "@/auth";
-import { connectDB } from "@/lib/mongoose";
-import { Workspace } from "@/lib/models/workspace";
-import {
-  userCanAccessWorkspace,
-  userCanEditWorkspace,
-} from "@/lib/workspace-access";
+import { findWorkspaceFor } from "@/lib/workspace-lookup";
 import { getModelAdapter } from "@/lib/ai/adapters";
 import { toolSpecs } from "@/lib/ai/canvas-tools";
 import { chatMessageSchema, ModelError, type ModelEvent } from "@/lib/ai/model";
-import { SYSTEM_PROMPT } from "@/lib/ai/prompt";
+import { systemPrompt } from "@/lib/ai/prompt";
+import { recall } from "@/lib/ai/memory";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -19,7 +14,7 @@ export const maxDuration = 60;
 const MAX_BODY_CHARS = 4_000_000;
 
 const bodySchema = z.object({
-  workspaceId: z.string().refine((id) => mongoose.isValidObjectId(id)),
+  workspaceId: z.string(),
   messages: z.array(chatMessageSchema).min(1).max(80),
 });
 
@@ -52,13 +47,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
 
-  await connectDB();
-  const ws = await Workspace.findById(body.data.workspaceId).lean();
-  const userId = new mongoose.Types.ObjectId(session.user.id);
-  if (!ws || !userCanAccessWorkspace(ws, userId)) {
+  const { workspaceId, messages } = body.data;
+  const found = await findWorkspaceFor(session.user.id, workspaceId);
+  if (!found) {
     return NextResponse.json({ error: "Workspace not found." }, { status: 404 });
   }
-  const tools = toolSpecs(userCanEditWorkspace(ws, userId));
+  const tools = toolSpecs(found.canEdit);
+  const asked = messages.findLast((m) => m.role === "user");
+  // Copilot is still useful without its memory, so never fail over it.
+  const notes = await recall(workspaceId, asked?.text ?? "").catch((err) => {
+    console.error("[copilot] recall failed", err);
+    return [];
+  });
 
   const encoder = new TextEncoder();
   const cancel = new AbortController();
@@ -68,8 +68,8 @@ export async function POST(req: Request) {
         controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
       try {
         const events = getModelAdapter().stream({
-          system: SYSTEM_PROMPT,
-          messages: body.data.messages,
+          system: systemPrompt(notes),
+          messages,
           tools,
           signal: AbortSignal.any([req.signal, cancel.signal]),
         });

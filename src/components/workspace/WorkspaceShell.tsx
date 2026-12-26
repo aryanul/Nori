@@ -19,14 +19,18 @@ import { WorkspaceHotkeys } from "@/components/workspace/WorkspaceHotkeys";
 import { FirstRunTutorial } from "@/components/workspace/FirstRunTutorial";
 import { SyncOverlay } from "@/components/workspace/SyncOverlay";
 import type { WorkspaceSnapshot } from "@/lib/actions/workspace";
+import type { UserIdentity } from "@/types/realtime";
 
 type Props = {
   snapshot: WorkspaceSnapshot;
-  viewer: { name: string | null; image: string | null } | null;
+  self: UserIdentity;
+  image: string | null;
 };
 
-export function WorkspaceShell({ snapshot, viewer }: Props) {
+export function WorkspaceShell({ snapshot, self, image }: Props) {
   const hydrate = useCanvasStore((s) => s.hydrate);
+  const zen = useCanvasStore((s) => s.zenMode);
+  const setZenMode = useCanvasStore((s) => s.setZenMode);
 
   useEffect(() => {
     hydrate({
@@ -48,8 +52,9 @@ export function WorkspaceShell({ snapshot, viewer }: Props) {
     }
   }, []);
 
-  const { self, peers, publishCursor, status, undo, redo } = useRealtime(
+  const { peers, publishCursor, status, undo, redo } = useRealtime(
     snapshot.id,
+    self,
   );
 
   // Ref to the world-transform wrapper inside InfiniteCanvas. Used by the
@@ -69,7 +74,10 @@ export function WorkspaceShell({ snapshot, viewer }: Props) {
       <GenerateLayer />
 
       {/* Top bar — title, share, presence, user */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-4">
+      <div
+        hidden={zen}
+        className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-4"
+      >
         <Toolbar
           workspaceId={snapshot.id}
           workspaceTitle={snapshot.title}
@@ -84,14 +92,27 @@ export function WorkspaceShell({ snapshot, viewer }: Props) {
             />
           )}
           <PresenceBar self={self} peers={peers} status={status} />
-          {viewer && <UserMenu name={viewer.name} image={viewer.image} />}
+          <UserMenu name={self.name} image={image} />
         </div>
       </div>
 
       {/* Floating tool palette — bottom center */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center">
+      <div
+        hidden={zen}
+        className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center"
+      >
         <ToolPalette />
       </div>
+
+      {zen && (
+        <button
+          type="button"
+          onClick={() => setZenMode(false)}
+          className="absolute right-4 top-4 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-85)] px-3 py-1.5 text-xs text-[var(--ink-3)] opacity-60 backdrop-blur-xl transition-opacity hover:text-[var(--ink-1)] hover:opacity-100 focus-visible:opacity-100 pointer-coarse:min-h-[44px]"
+        >
+          Exit zen mode
+        </button>
+      )}
 
       {/* Keyboard-shortcuts overlay (press ?) */}
       <ShortcutsHelp />

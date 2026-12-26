@@ -5,6 +5,7 @@ import { connectDB } from "@/lib/mongoose";
 import { Workspace } from "@/lib/models/workspace";
 import { userCanAccessWorkspace } from "@/lib/workspace-access";
 import { signRealtimeToken } from "@/lib/realtime/token";
+import { displayName } from "@/lib/realtime/identity";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,7 @@ export async function GET(req: Request) {
   const token = await signRealtimeToken({
     userId: session.user.id,
     workspaceId,
+    name: displayName(session.user),
   });
 
   return NextResponse.json({ token });

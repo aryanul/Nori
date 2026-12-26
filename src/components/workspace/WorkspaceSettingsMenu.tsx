@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { deleteWorkspace } from "@/lib/actions/workspace";
+import { ConnectAgentsDialog } from "@/components/workspace/ConnectAgentsDialog";
 import { Toast } from "@/components/ui/Toast";
 import { useCanvasStore } from "@/store/canvas-store";
 import { exportNodesAsPng, suggestFilename } from "@/lib/export-png";
@@ -23,6 +24,8 @@ export function WorkspaceSettingsMenu({
 }: Props) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const setZenMode = useCanvasStore((s) => s.setZenMode);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -148,6 +151,25 @@ export function WorkspaceSettingsMenu({
                 {workspaceTitle || "Untitled"}
               </p>
             </div>
+            <MenuItem
+              onClick={() => {
+                setMenuOpen(false);
+                setZenMode(true);
+              }}
+            >
+              <ZenIcon />
+              Zen mode
+              <kbd className="ml-auto font-sans text-[10px] text-[var(--ink-3)]">Z</kbd>
+            </MenuItem>
+            <MenuItem
+              onClick={() => {
+                setMenuOpen(false);
+                setConnectOpen(true);
+              }}
+            >
+              <PlugIcon />
+              Connect AI agents (MCP)
+            </MenuItem>
             <MenuItem onClick={onExport}>
               <DownloadIcon />
               Export as PNG
@@ -240,6 +262,8 @@ export function WorkspaceSettingsMenu({
           document.body,
         )}
 
+      {connectOpen && <ConnectAgentsDialog onClose={() => setConnectOpen(false)} />}
+
       <Toast message={toast} onDone={() => setToast(null)} />
     </div>
   );
@@ -267,6 +291,22 @@ function MenuItem({
     >
       {children}
     </button>
+  );
+}
+
+function ZenIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" />
+    </svg>
+  );
+}
+
+function PlugIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4" />
+    </svg>
   );
 }
 

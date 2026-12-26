@@ -45,13 +45,21 @@ export type ToolContext = {
   canvas: () => CanvasPort;
   /** Where new content goes when the model doesn't say. */
   anchor: { x: number; y: number };
-  snapshot: (ids: string[]) => Promise<ModelImage>;
+  /** Missing where nothing is rendered (MCP). */
+  snapshot?: (ids: string[]) => Promise<ModelImage>;
+  /** Missing where there is no shared memory to edit (MCP). */
+  memory?: {
+    update: (id: string, text: string) => Promise<void>;
+    remove: (id: string) => Promise<void>;
+  };
 };
 
 type ToolOutput = { result: Record<string, unknown>; images?: ModelImage[] };
 
 type CanvasTool = {
   description: string;
+  /** What the tool can't work without. */
+  needs?: "snapshot" | "memory";
   /** Writes are withheld from viewers and recorded for undo. */
   writes: boolean;
   schema: z.ZodType;
@@ -60,6 +68,7 @@ type CanvasTool = {
 
 function tool<S extends z.ZodType>(def: {
   description: string;
+  needs?: "snapshot" | "memory";
   writes: boolean;
   schema: S;
   run: (args: z.infer<S>, ctx: ToolContext) => ToolOutput | Promise<ToolOutput>;
@@ -667,6 +676,7 @@ const readItems = tool({
 
 const lookAtCanvas = tool({
   writes: false,
+  needs: "snapshot",
   description:
     "Get a picture of the canvas, or of specific items. Use it to see drawings, images, colours and spatial arrangement, or to check how your changes turned out.",
   schema: z.object({
@@ -678,7 +688,7 @@ const lookAtCanvas = tool({
     if (targets.length === 0) return { result: { note: "The canvas is empty." } };
     return {
       result: { note: "The picture is attached." },
-      images: [await snapshot(targets)],
+      images: [await snapshot!(targets)],
     };
   },
 });
@@ -695,6 +705,31 @@ const focusItems = tool({
   },
 });
 
+const memoryId = z.string().describe("Id from <memory>");
+
+const updateMemory = tool({
+  writes: true,
+  needs: "memory",
+  description:
+    "Correct one of the notes in <memory> when the user says it changed or is wrong. New facts are remembered on their own.",
+  schema: z.object({ id: memoryId, text: z.string().trim().min(1).max(1000) }),
+  async run({ id, text }, { memory }) {
+    await memory!.update(id, text);
+    return { result: { updated: id } };
+  },
+});
+
+const forgetMemory = tool({
+  writes: true,
+  needs: "memory",
+  description: "Delete a note from <memory> when the user asks you to forget it.",
+  schema: z.object({ id: memoryId }),
+  async run({ id }, { memory }) {
+    await memory!.remove(id);
+    return { result: { forgotten: id } };
+  },
+});
+
 // ─── registry ───────────────────────────────────────────────────────────────
 
 export const CANVAS_TOOLS: Record<string, CanvasTool> = {
@@ -707,11 +742,17 @@ export const CANVAS_TOOLS: Record<string, CanvasTool> = {
   read_items: readItems,
   look_at_canvas: lookAtCanvas,
   focus_items: focusItems,
+  update_memory: updateMemory,
+  forget_memory: forgetMemory,
 };
 
-export function toolSpecs(canEdit: boolean): ToolSpec[] {
+/** `has` lists the optional parts of ToolContext the caller provides. */
+export function toolSpecs(
+  canEdit: boolean,
+  has: ("snapshot" | "memory")[] = ["snapshot", "memory"],
+): ToolSpec[] {
   return Object.entries(CANVAS_TOOLS)
-    .filter(([, t]) => canEdit || !t.writes)
+    .filter(([, t]) => (canEdit || !t.writes) && (!t.needs || has.includes(t.needs)))
     .map(([name, t]) => {
       const parameters = z.toJSONSchema(t.schema);
       delete parameters.$schema;
@@ -722,16 +763,16 @@ export function toolSpecs(canEdit: boolean): ToolSpec[] {
 /** Restores every record that differs between two canvas states. */
 export function invert(before: CanvasPort, after: CanvasPort): CanvasPatch {
   const table = <T extends { id: string }>(a: Record<string, T>, b: Record<string, T>) => {
-    const out: Record<string, T | Partial<T> | null> = {};
+    const out: Record<string, T | { [K in keyof T]?: T[K] | null } | null> = {};
     for (const key of Object.keys({ ...a, ...b })) {
       if (a[key] === b[key]) continue;
       if (!a[key]) out[key] = null;
       else if (!b[key]) out[key] = a[key];
       else {
         // Only the fields that changed, so later edits by others survive undo.
-        const fields: Partial<T> = {};
+        const fields: { [K in keyof T]?: T[K] | null } = {};
         for (const f of Object.keys({ ...a[key], ...b[key] }) as (keyof T)[]) {
-          if (a[key][f] !== b[key][f]) fields[f] = a[key][f];
+          if (a[key][f] !== b[key][f]) fields[f] = a[key][f] ?? null;
         }
         out[key] = fields;
       }
@@ -759,6 +800,7 @@ export async function runTool(
   const def = Object.hasOwn(CANVAS_TOOLS, call.name) ? CANVAS_TOOLS[call.name] : null;
   if (!def) return fail(`There is no tool called ${call.name}.`);
   if (def.writes && !canEdit) return fail("The user can only view this canvas.");
+  if (def.needs && !ctx[def.needs]) return fail(`${call.name} isn’t available here.`);
   const args = def.schema.safeParse(call.args);
   if (!args.success) return fail(z.prettifyError(args.error));
 
@@ -766,7 +808,7 @@ export async function runTool(
     const before = ctx.canvas();
     const pending = def.run(args.data, ctx);
     // Writes are synchronous, so this diff holds the tool's changes and nobody else's.
-    const undo = def.writes ? invert(before, ctx.canvas()) : undefined;
+    const undo = def.writes && def.needs !== "memory" ? invert(before, ctx.canvas()) : undefined;
     const { result, images } = await pending;
     return {
       ok: true,

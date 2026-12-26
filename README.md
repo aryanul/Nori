@@ -68,8 +68,14 @@ It's built to **stay out of your way**. No sidebars full of tools you'll never u
 - **Generate anywhere** (`G`) — click a spot or drag a region, describe what you want, and get a mind map, flowchart, kanban board or sketch built from real, editable nodes.
 - **Chat with a selection** (`Cmd/Ctrl+J`) — select any items and ask about them. Copilot gets their text, arrows and layout plus a picture of how they look.
 - **Works the canvas itself** — it can create, edit, connect, rearrange, delete and look at the result, live for every collaborator.
+- **One shared chat** — everyone on a canvas sees the same conversation stream in, with names. Prompts queue and run one at a time.
+- **Memory** — Copilot remembers goals, decisions and preferences per canvas ([mem0](https://github.com/mem0ai/mem0)). The **Memory** button lists them, with edit, delete and a history of changes.
 - **Handles free-tier limits** — when Gemini's per-minute limit is hit, it waits and carries on.
 - **One-click undo** per request, without touching anyone else's edits. Viewers can chat but Copilot can't edit for them.
+
+### 🔌 Connect AI agents (MCP)
+- **Settings → Connect AI agents** creates a personal access token and gives paste-ready setup for Claude Code, Cursor, curl, TypeScript and Python.
+- Agents use the same canvas tools as Copilot at `/api/mcp`, with your permissions, and their edits appear live.
 
 ### 🌐 Real-time collaboration
 - **Live cursors** with per-user colours and names — see exactly where your collaborators are looking.
@@ -82,6 +88,7 @@ It's built to **stay out of your way**. No sidebars full of tools you'll never u
 - **Infinite canvas** — pan with drag, zoom with scroll, pinch-to-zoom on touch devices, two-finger pan.
 - **Command palette** (`Cmd/Ctrl+K`) — fuzzy-search every action.
 - **Keyboard shortcuts** for every tool (V/C/S/F/I/L/D) and operation (press `?` for the full list).
+- **Zen mode** (`Z`) — hide everything but the canvas.
 - **Box-select** with shift-drag, multi-select with shift-click.
 - **Templates** — start blank, or seed with a *Brainstorm* / *Roadmap* layout.
 
@@ -226,6 +233,7 @@ The vocabulary you'll work with on the canvas.
 | `D` | Draw (pen) |
 | `G` | Generate with Copilot |
 | `Cmd/Ctrl + J` | Copilot sidebar |
+| `Z` | Zen mode |
 | `Shift + drag` | Box-select |
 | `Shift + click` | Add to selection |
 | `M` | Open thread on selected node |
@@ -273,9 +281,12 @@ The browser runs the agent loop; the server only relays one model turn at a time
 |---|---|
 | `src/lib/ai/model.ts` | Provider-neutral message, tool and event types, and the `ModelAdapter` interface |
 | `src/lib/ai/gemini.ts` | The Gemini adapter. To add a provider, write one file like it and register it in `adapters.ts` |
-| `src/lib/ai/canvas-tools.ts` | The tool registry. Tools run against a small `CanvasPort` interface, so another host such as an MCP server can reuse them |
+| `src/lib/ai/canvas-tools.ts` | The tool registry. Tools run against a small `CanvasPort` interface, shared by Copilot and the MCP server |
 | `src/lib/ai/layout.ts` | Mind map, flow, row and grid layouts. The model picks a layout; code picks coordinates |
-| `src/store/copilot-store.ts` | Chat state and the agent loop |
+| `src/store/copilot-store.ts` | The agent loop, run in the browser of whoever asked |
+| `src/lib/copilot/queue.ts` | The shared chat and its queue. Runs on the sync server, the only writer |
+| `src/lib/ai/memory.ts` | mem0 set up on Gemini and the app's MongoDB. Costs one extra Gemini request per reply |
+| `src/lib/mcp/` | MCP server. Each call joins the workspace through the sync server |
 
 ---
 
@@ -349,8 +360,8 @@ Open [http://localhost:3000](http://localhost:3000) and sign in.
 
 | Service | Used for | Notes |
 |---|---|---|
-| **Vercel** | Next.js app | Standard Next.js deploy. Set all `AUTH_*` + `MONGODB_URI` + `NEXT_PUBLIC_HOCUSPOCUS_URL` env vars. |
-| **Render** | Hocuspocus server | Web Service running `npm run hocuspocus`. Use the `wss://` URL from Render as `NEXT_PUBLIC_HOCUSPOCUS_URL`. |
+| **Vercel** | Next.js app | Standard Next.js deploy. Set all `AUTH_*` + `MONGODB_URI` + `NEXT_PUBLIC_HOCUSPOCUS_URL` + `GEMINI_API_KEY` env vars. |
+| **Render** | Hocuspocus server | Web Service running `npm run hocuspocus`. Use the `wss://` URL from Render as `NEXT_PUBLIC_HOCUSPOCUS_URL`. Redeploy it together with the app: the shared chat lives here. |
 | **MongoDB Atlas** | Database | Allow Vercel + Render egress IPs (or `0.0.0.0/0` for the free tier). |
 
 On free-tier Render the Hocuspocus container sleeps when idle, so the first connection after a quiet period takes up to ~30s while the server wakes. Nori covers this with a polite overlay rather than a dead canvas:

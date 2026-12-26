@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "streamdown/styles.css";
+@source "../../node_modules/streamdown/dist/*.js";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 @custom-variant pointer-coarse (@media (pointer: coarse));
@@ -115,6 +117,13 @@
 @theme inline {
   --color-background: var(--bg);
   --color-foreground: var(--ink-1);
+  /* Names Streamdown's markdown uses. */
+  --color-muted: var(--pane-3);
+  --color-muted-foreground: var(--ink-2);
+  --color-border: var(--border-default);
+  --color-sidebar: var(--pane-2);
+  --color-primary: light-dark(#0369a1, #7ad7ff);
+  --color-primary-foreground: light-dark(#ffffff, #08222e);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -288,4 +297,33 @@ body::before {
   50% {
     opacity: 0;
   }
+}
+
+/* Streamdown sizes for a full page; replies sit in a narrow sidebar. */
+.copilot-markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1em 0 0.35em;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink-1);
+}
+.copilot-markdown > :first-child :is(h1, h2, h3, h4, h5, h6),
+.copilot-markdown > :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+.copilot-markdown :is(strong, [data-streamdown="strong"]) {
+  color: var(--ink-1);
+}
+.copilot-markdown :is(td, th) {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.copilot-markdown [data-streamdown="table-wrapper"] {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.copilot-markdown :is(ul, ol) {
+  padding-left: 1.25rem;
+  list-style-position: outside;
 }

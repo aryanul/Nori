@@ -29,8 +29,12 @@ export type GenerateTarget = {
 };
 
 /** Per id: `null` deletes, a full record inserts, a partial one merges into the
- *  existing record (and is skipped if that record is gone). */
-type TablePatch<T> = Record<string, T | Partial<T> | null>;
+ *  existing record (and is skipped if that record is gone). A `null` field is
+ *  removed; undo patches travel as JSON, which can't carry `undefined`. */
+type TablePatch<T> = Record<
+  string,
+  T | { [K in keyof T]?: T[K] | null } | null
+>;
 export type CanvasPatch = {
   nodes?: TablePatch<CanvasNode>;
   connections?: TablePatch<Connection>;
@@ -86,6 +90,8 @@ type CanvasState = {
   commandPaletteOpen: boolean;
   activityPanelOpen: boolean;
   copilotOpen: boolean;
+  /** Hides everything but the canvas. */
+  zenMode: boolean;
   generateTarget: GenerateTarget | null;
   // Which node's thread panel is currently open (null = none).
   openThreadNodeId: string | null;
@@ -109,6 +115,7 @@ type CanvasState = {
   toggleActivityPanel: () => void;
   setActivityPanelOpen: (open: boolean) => void;
   setCopilotOpen: (open: boolean) => void;
+  setZenMode: (on: boolean) => void;
   setGenerateTarget: (target: GenerateTarget | null) => void;
   openContextMenu: (
     screenX: number,
@@ -193,7 +200,9 @@ const INITIAL_VIEWPORT: Viewport = { x: 0, y: 0, scale: 1 };
 let idCounter = 0;
 export const nextId = (prefix: string) => {
   idCounter += 1;
-  return `${prefix}_${Date.now().toString(36)}_${idCounter}`;
+  // Ids are primary keys in the database, so two machines must never agree on one.
+  const salt = Math.random().toString(36).slice(2, 6);
+  return `${prefix}_${Date.now().toString(36)}_${idCounter}${salt}`;
 };
 
 const NODE_DEFAULTS: Record<
@@ -304,7 +313,9 @@ function rectIntersectsNode(
   );
 }
 
-export const useCanvasStore = create<CanvasState>((set, get) => ({
+/** The app uses the single store below. The MCP server makes one per call, so
+ *  agents go through the same edit rules as people. */
+export const createCanvasStore = () => create<CanvasState>((set, get) => ({
   workspaceId: null,
   viewport: INITIAL_VIEWPORT,
   nodes: Object.fromEntries(seedNodes.map((n) => [n.id, n])),
@@ -320,6 +331,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   commandPaletteOpen: false,
   activityPanelOpen: false,
   copilotOpen: false,
+  zenMode: false,
   generateTarget: null,
   openThreadNodeId: null,
   readOnly: false,
@@ -363,6 +375,12 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
     set((state) => ({
       copilotOpen: open,
       activityPanelOpen: open ? false : state.activityPanelOpen,
+    })),
+  setZenMode: (on) =>
+    set((state) => ({
+      zenMode: on,
+      copilotOpen: on ? false : state.copilotOpen,
+      activityPanelOpen: on ? false : state.activityPanelOpen,
     })),
   setGenerateTarget: (target) => set({ generateTarget: target }),
   openContextMenu: (screenX, screenY, variant) =>
@@ -582,7 +600,11 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
         const out = { ...table };
         for (const [id, change] of Object.entries(changes)) {
           if (change === null) delete out[id];
-          else if (out[id]) out[id] = { ...out[id], ...change };
+          else if (out[id]) {
+            const next = { ...out[id], ...change } as Record<string, unknown>;
+            for (const k in next) if (next[k] === null) delete next[k];
+            out[id] = next as T;
+          }
           else if (change.id) out[id] = change as T;
         }
         return out;
@@ -996,6 +1018,8 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
     }
   },
 }));
+
+export const useCanvasStore = createCanvasStore();
 
 export const nodeCenter = (n: CanvasNode) => ({
   x: n.x + n.width / 2,

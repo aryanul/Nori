@@ -15,6 +15,8 @@ export type RealtimeEntry = {
   connectionsMap: Y.Map<Connection>;
   threadsMap: Y.Map<NodeThread>;
   activitiesMap: Y.Map<ActivityEvent>;
+  /** Written by the sync server only; see lib/copilot/protocol. */
+  copilotMap: Y.Map<Y.Map<unknown>>;
   refCount: number;
 };
 
@@ -79,6 +81,7 @@ export function acquireProvider(
     connectionsMap,
     threadsMap,
     activitiesMap,
+    copilotMap: doc.getMap("copilot"),
     refCount: 1,
   };
   entries.set(workspaceId, entry);

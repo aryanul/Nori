@@ -7,7 +7,9 @@ WORKDIR /app
 
 # Install deps first so we cache them across code changes.
 COPY package.json package-lock.json ./
-RUN npm ci --omit=optional
+# The sync server needs none of the packages with install scripts except esbuild
+# (tsx uses it), and some of the others would need a compiler here.
+RUN npm ci --omit=optional --ignore-scripts && npm rebuild esbuild
 
 # Copy only what the Hocuspocus process needs at runtime: the TS source
 # under src/, the entrypoint under server/, and the tsconfig (tsx reads

@@ -5,6 +5,7 @@ import {
   joinWorkspaceAsViewer,
   joinWorkspaceByToken,
 } from "@/lib/actions/workspace";
+import { identityFor } from "@/lib/realtime/identity";
 import { WorkspaceShell } from "@/components/workspace/WorkspaceShell";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ export default async function WorkspaceRoute(props: PageProps<"/w/[id]">) {
   const search = (await props.searchParams) ?? {};
 
   const session = await auth();
-  if (!session?.user) notFound();
+  if (!session?.user?.id) notFound();
 
   // Edit-invite token. Takes precedence over view token — if both were
   // somehow on the URL, the user gets the better permission.
@@ -42,10 +43,8 @@ export default async function WorkspaceRoute(props: PageProps<"/w/[id]">) {
   return (
     <WorkspaceShell
       snapshot={snapshot}
-      viewer={{
-        name: session.user.name ?? session.user.email ?? null,
-        image: session.user.image ?? null,
-      }}
+      self={identityFor(session.user)}
+      image={session.user.image ?? null}
     />
   );
 }

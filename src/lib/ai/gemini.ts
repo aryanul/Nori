@@ -10,7 +10,7 @@ import {
 
 // Flash-Lite over Flash: free-tier quotas are per model, and Flash-Lite's daily
 // allowance is far larger. One agent run spends several requests.
-const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 
 type Part = {

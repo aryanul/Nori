@@ -57,6 +57,7 @@ function buildSections(mod: "⌘" | "Ctrl"): Array<{
         { keys: [mod, "K"], label: "Open command palette" },
         { keys: ["Drag empty"], label: "Pan the canvas" },
         { keys: ["Scroll"], label: "Zoom toward cursor" },
+        { keys: ["Z"], label: "Zen mode — hide everything but the canvas" },
         { keys: ["?"], label: "Toggle this overlay" },
       ],
     },

@@ -1,7 +1,5 @@
 import type { UserIdentity } from "@/types/realtime";
 
-const STORAGE_KEY = "nori:user";
-
 const PALETTE = [
   "#fb7185", // rose
   "#a78bfa", // violet
@@ -13,60 +11,32 @@ const PALETTE = [
   "#60a5fa", // blue
 ];
 
-const ADJECTIVES = [
-  "Curious",
-  "Quiet",
-  "Lively",
-  "Bright",
-  "Calm",
-  "Bold",
-  "Swift",
-  "Warm",
-];
+type Account = { id: string; name?: string | null; email?: string | null };
 
-const ANIMALS = [
-  "Otter",
-  "Fox",
-  "Heron",
-  "Lynx",
-  "Whale",
-  "Crane",
-  "Moth",
-  "Mole",
-];
-
-function randomOf<T>(arr: T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)];
+/** The name shown to everyone else. Falls back to the part before the @, never
+ *  the full address. */
+export function displayName({ name, email }: Omit<Account, "id">): string {
+  return name?.trim() || email?.split("@")[0] || "Member";
 }
 
-function randomId() {
-  return Math.random().toString(36).slice(2, 10);
-}
-
-export function getOrCreateUserIdentity(): UserIdentity {
-  if (typeof window === "undefined") {
-    return { id: "ssr", name: "Guest", color: "#7dd3fc" };
-  }
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<UserIdentity>;
-      if (parsed.id && parsed.name && parsed.color) {
-        return parsed as UserIdentity;
-      }
-    }
-  } catch {
-    // fall through
-  }
-  const identity: UserIdentity = {
-    id: randomId(),
-    name: `${randomOf(ADJECTIVES)} ${randomOf(ANIMALS)}`,
-    color: randomOf(PALETTE),
+/** Same account, same name and colour, on every device. */
+export function identityFor(account: Account): UserIdentity {
+  let hash = 0;
+  for (const c of account.id) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+  return {
+    id: account.id,
+    name: displayName(account),
+    color: PALETTE[hash % PALETTE.length],
   };
+}
+
+/** Before accounts had identities, each browser made up a name ("Curious Otter")
+ *  and signed comments and activity with this id. */
+export function legacyIdentityId(): string | null {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(identity));
+    const raw = window.localStorage.getItem("nori:user");
+    return raw ? ((JSON.parse(raw) as { id?: string }).id ?? null) : null;
   } catch {
-    // ignore
+    return null;
   }
-  return identity;
 }

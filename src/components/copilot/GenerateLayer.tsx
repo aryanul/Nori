@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useCanvasStore, type GenerateTarget } from "@/store/canvas-store";
 import { useCopilotStore } from "@/store/copilot-store";
+import { isActive } from "@/lib/copilot/protocol";
 import { SparkIcon } from "./SparkIcon";
 
 const PROMPT_WIDTH = 340;
@@ -128,12 +129,12 @@ function GeneratePrompt({
   const setTarget = useCanvasStore((s) => s.setGenerateTarget);
   const setCopilotOpen = useCanvasStore((s) => s.setCopilotOpen);
   const contextCount = useCanvasStore((s) => s.selectedNodeIds.length);
-  const running = useCopilotStore((s) => s.running);
+  const busy = useCopilotStore((s) => s.entries.some(isActive));
   const send = useCopilotStore((s) => s.send);
 
   const submit = () => {
-    if (!draft.trim() || running) return;
-    void send(draft, target);
+    if (!draft.trim()) return;
+    send(draft, target);
     setTarget(null);
     setCopilotOpen(true);
   };
@@ -177,15 +178,15 @@ function GeneratePrompt({
       />
       <div className="flex items-center justify-between gap-2 pl-2">
         <span className="text-[11px] text-[var(--ink-3)]">
-          {running
-            ? "Copilot is busy with another request"
+          {busy
+            ? "Copilot is busy, so this will queue"
             : contextCount > 0
               ? `Using ${contextCount} ${contextCount === 1 ? "item" : "items"} as context`
               : "Esc to cancel"}
         </span>
         <button
           type="submit"
-          disabled={!draft.trim() || running}
+          disabled={!draft.trim()}
           className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#7ad7ff] dark:text-[#08222e] dark:hover:bg-[#a5e4ff] pointer-coarse:min-h-[44px]"
         >
           <SparkIcon />

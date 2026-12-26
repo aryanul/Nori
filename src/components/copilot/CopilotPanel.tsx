@@ -1,10 +1,14 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useCanvasStore } from "@/store/canvas-store";
-import { useCopilotStore, type ChatEntry } from "@/store/copilot-store";
+import { useCopilotStore } from "@/store/copilot-store";
+import { secondaryButton } from "@/components/ui/Dialog";
 import { cn } from "@/lib/cn";
+import { isActive, type ChatEntry } from "@/lib/copilot/protocol";
+import { Markdown } from "./Markdown";
+import { MemoryDialog } from "./MemoryDialog";
 import { SparkIcon } from "./SparkIcon";
 
 const STEP_LABELS: Record<string, string> = {
@@ -16,7 +20,9 @@ const STEP_LABELS: Record<string, string> = {
   draw_sketch: "Drew a sketch",
   read_items: "Read items",
   look_at_canvas: "Looked at the canvas",
-  focus_items: "Moved your view",
+  focus_items: "Showed items",
+  update_memory: "Updated memory",
+  forget_memory: "Deleted a memory",
 };
 
 const SUGGESTIONS = {
@@ -40,14 +46,6 @@ const SUGGESTIONS = {
 
 export function CopilotPanel() {
   const open = useCanvasStore((s) => s.copilotOpen);
-  const workspaceId = useCanvasStore((s) => s.workspaceId);
-
-  // The chat belongs to one workspace; stop the agent before it can touch another.
-  useEffect(() => {
-    if (!workspaceId) return;
-    return () => useCopilotStore.getState().clear();
-  }, [workspaceId]);
-
   return <AnimatePresence>{open && <Panel key="copilot" />}</AnimatePresence>;
 }
 
@@ -57,7 +55,14 @@ function Panel() {
   const selectionCount = useCanvasStore((s) => s.selectedNodeIds.length);
   const isEmpty = useCanvasStore((s) => Object.keys(s.nodes).length === 0);
   const clearSelection = useCanvasStore((s) => s.clearSelection);
-  const { entries, running, send, stop, clear, undoRun } = useCopilotStore();
+  const workspaceId = useCanvasStore((s) => s.workspaceId);
+  const myId = useCanvasStore((s) => s.currentActor?.id);
+  const { entries, sending, undelivered, send, retry, stop, clear, undoRun } =
+    useCopilotStore();
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const busy = entries.some(isActive);
+  const queue = entries.filter(isActive);
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -69,12 +74,12 @@ function Panel() {
   useEffect(() => {
     const list = listRef.current;
     if (list && pinned.current) list.scrollTop = list.scrollHeight;
-  }, [entries]);
+  }, [entries, sending]);
 
   const submit = (text: string) => {
-    if (!text.trim() || running) return;
+    if (!text.trim()) return;
     pinned.current = true;
-    void send(text);
+    send(text);
     setDraft("");
   };
 
@@ -101,9 +106,20 @@ function Panel() {
           Copilot
         </h2>
         <div className="flex items-center gap-1">
-          {entries.length > 0 && (
-            <button type="button" onClick={clear} className={quietButton}>
-              New chat
+          <button type="button" onClick={() => setMemoryOpen(true)} className={quietButton}>
+            Memory
+          </button>
+          {entries.length > 0 && !readOnly && (
+            <button
+              type="button"
+              onClick={() => {
+                if (confirmClear) clear();
+                setConfirmClear(!confirmClear);
+              }}
+              onBlur={() => setConfirmClear(false)}
+              className={cn(quietButton, confirmClear && "text-red-700 dark:text-red-300")}
+            >
+              {confirmClear ? "Clear for everyone?" : "New chat"}
             </button>
           )}
           <button
@@ -122,19 +138,19 @@ function Panel() {
       <div
         ref={listRef}
         role="log"
-        aria-busy={running}
+        aria-busy={busy}
         onScroll={(e) => {
           const el = e.currentTarget;
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
         className="flex-1 space-y-6 overflow-y-auto px-4 py-4"
       >
-        {entries.length === 0 ? (
+        {entries.length === 0 && sending.length === 0 ? (
           <div className="flex h-full flex-col justify-end">
             <p className="text-[13px] leading-relaxed text-[var(--ink-2)]">
               {readOnly
                 ? "Ask about anything on this canvas. You have view-only access, so Copilot won’t change it."
-                : "Ask about what’s on the canvas, or say what to make. Select items first to talk about just those."}
+                : "Ask about what’s on the canvas, or say what to make. Select items first to talk about just those. Everyone in this workspace shares this chat."}
             </p>
             <ul className="mt-3 flex flex-col items-start gap-1.5">
               {suggestions.map((s) => (
@@ -151,7 +167,23 @@ function Panel() {
             </ul>
           </div>
         ) : (
-          entries.map((e) => <Entry key={e.id} entry={e} onUndo={() => undoRun(e.id)} />)
+          <>
+            {entries.map((e) => (
+              <Entry
+                key={e.id}
+                entry={e}
+                mine={e.authorId === myId}
+                ahead={queue.indexOf(e)}
+                onStop={!readOnly || e.authorId === myId ? () => stop(e.id) : undefined}
+                onUndo={readOnly ? undefined : () => undoRun(e.id)}
+              />
+            ))}
+            {sending.map((p) => (
+              <div key={p.id} className="opacity-60">
+                <Bubble mine>{p.prompt}</Bubble>
+              </div>
+            ))}
+          </>
         )}
       </div>
 
@@ -162,6 +194,17 @@ function Panel() {
         }}
         className="border-t border-[var(--border-faint)] p-3"
       >
+        {undelivered && (
+          <div
+            role="alert"
+            className="mb-2 flex items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs leading-relaxed text-red-800 dark:text-red-200"
+          >
+            {undelivered.message}
+            <button type="button" onClick={retry} className={cn(secondaryButton, "shrink-0")}>
+              Send again
+            </button>
+          </div>
+        )}
         {selectionCount > 0 && (
           <div className="mb-2 flex w-fit items-center gap-1 rounded-lg border border-sky-300 bg-sky-100 pl-2 text-[11px] text-sky-900 dark:border-[#7ad7ff]/30 dark:bg-[#7ad7ff]/10 dark:text-sky-100">
             {selectionCount} {selectionCount === 1 ? "item" : "items"} selected
@@ -197,25 +240,22 @@ function Panel() {
             style={{ outline: "none" }}
             className="max-h-40 flex-1 resize-none bg-transparent px-1.5 py-1 text-[13px] leading-relaxed text-[var(--ink-1)] [field-sizing:content] placeholder:text-[var(--ink-3)]"
           />
-          {running ? (
-            <button
-              type="button"
-              onClick={stop}
-              className="rounded-lg border border-[var(--border-default)] px-3 py-1.5 text-xs font-medium text-[var(--ink-1)] transition-colors hover:bg-[var(--pane-2)] pointer-coarse:min-h-[44px]"
-            >
-              Stop
-            </button>
-          ) : (
             <button
               type="submit"
               disabled={!draft.trim()}
               className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#7ad7ff] dark:text-[#08222e] dark:hover:bg-[#a5e4ff] pointer-coarse:min-h-[44px]"
             >
-              Send
+              {busy ? "Queue" : "Send"}
             </button>
-          )}
         </div>
       </form>
+      {memoryOpen && workspaceId && (
+        <MemoryDialog
+          workspaceId={workspaceId}
+          readOnly={readOnly}
+          onClose={() => setMemoryOpen(false)}
+        />
+      )}
     </motion.aside>
   );
 }
@@ -223,20 +263,61 @@ function Panel() {
 const quietButton =
   "rounded-md px-2 py-1.5 text-[11px] text-[var(--ink-3)] transition-colors hover:bg-[var(--pane-2)] hover:text-[var(--ink-1)] pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]";
 
-function Entry({ entry, onUndo }: { entry: ChatEntry; onUndo: () => void }) {
-  const waiting = entry.running && !entry.steps.some((s) => s.status === "running");
+function Bubble({ mine, children }: { mine: boolean; children: React.ReactNode }) {
+  return (
+    <div
+      className={cn(
+        "w-fit max-w-[calc(100%-2rem)] whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-[13px] leading-relaxed text-[var(--ink-1)]",
+        mine ? "ml-auto bg-[var(--pane-3)]" : "border border-[var(--border-soft)] bg-[var(--pane-1)]",
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Entry({
+  entry,
+  mine,
+  ahead,
+  onStop,
+  onUndo,
+}: {
+  entry: ChatEntry;
+  mine: boolean;
+  /** Active entries before this one; -1 once it's finished. */
+  ahead: number;
+  onStop?: () => void;
+  onUndo?: () => void;
+}) {
+  const running = entry.status === "running";
+  const thinking = running && !entry.steps.some((s) => s.status === "running");
   return (
     <article className="space-y-2.5">
-      <div className="ml-8 w-fit max-w-full justify-self-end rounded-xl bg-[var(--pane-3)] px-3 py-2">
-        <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--ink-1)]">
-          {entry.prompt}
+      <div>
+        <p
+          className={cn(
+            "mb-1 flex items-center gap-1.5 text-[11px] text-[var(--ink-2)]",
+            mine && "justify-end",
+          )}
+        >
+          <span
+            aria-hidden
+            className="size-2 rounded-full"
+            style={{ backgroundColor: entry.authorColor }}
+          />
+          {entry.authorName}
+          {mine && " (you)"}
         </p>
-        {entry.contextCount > 0 && (
-          <p className="mt-1 text-[11px] text-[var(--ink-3)]">
-            About {entry.contextCount} selected{" "}
-            {entry.contextCount === 1 ? "item" : "items"}
-          </p>
-        )}
+        <Bubble mine={mine}>
+          {entry.prompt}
+          {entry.contextCount > 0 && (
+            <span className="mt-1 block text-[11px] text-[var(--ink-3)]">
+              About {entry.contextCount} selected{" "}
+              {entry.contextCount === 1 ? "item" : "items"}
+            </span>
+          )}
+        </Bubble>
       </div>
 
       {entry.steps.length > 0 && (
@@ -260,15 +341,28 @@ function Entry({ entry, onUndo }: { entry: ChatEntry; onUndo: () => void }) {
         </ul>
       )}
 
-      {entry.reply.trim() && <Markdown text={entry.reply} />}
-      {waiting && (
-        <p className="text-[12px] text-[var(--ink-3)] motion-safe:animate-pulse">
-          {entry.waiting
-            ? `The model’s per-minute limit is full. Continuing in about ${entry.waiting} seconds…`
-            : "Thinking…"}
-        </p>
+      {entry.reply.trim() && <Markdown text={entry.reply} streaming={running} />}
+      {(isActive(entry) || entry.status === "stopped") && (
+        <div className="flex items-center justify-between gap-3 text-[12px] text-[var(--ink-3)]">
+          <p className={cn(running && "motion-safe:animate-pulse")}>
+            {entry.status === "stopped"
+              ? (entry.error ?? "Stopped")
+              : entry.status === "queued"
+                ? `Queued, ${ahead} ahead`
+                : entry.waiting
+                  ? `The model’s per-minute limit is full. Continuing in about ${entry.waiting} seconds…`
+                  : thinking && !entry.reply
+                    ? "Thinking…"
+                    : "Working…"}
+          </p>
+          {isActive(entry) && onStop && (
+            <button type="button" onClick={onStop} className={cn(secondaryButton, "shrink-0")}>
+              {running ? "Stop" : "Cancel"}
+            </button>
+          )}
+        </div>
       )}
-      {entry.error && (
+      {entry.error && entry.status === "failed" && (
         <p
           role="alert"
           className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs leading-relaxed text-red-800 dark:text-red-200"
@@ -276,70 +370,11 @@ function Entry({ entry, onUndo }: { entry: ChatEntry; onUndo: () => void }) {
           {entry.error}
         </p>
       )}
-      {!entry.running && entry.undo.length > 0 && (
-        <button
-          type="button"
-          onClick={onUndo}
-          disabled={entry.undone}
-          className="rounded-lg border border-[var(--border-soft)] px-2.5 py-1 text-[11px] text-[var(--ink-2)] transition-colors hover:bg-[var(--pane-2)] hover:text-[var(--ink-1)] disabled:cursor-default disabled:text-[var(--ink-3)] disabled:hover:bg-transparent pointer-coarse:min-h-[44px]"
-        >
+      {!isActive(entry) && entry.undo && onUndo && (
+        <button type="button" onClick={onUndo} disabled={entry.undone} className={secondaryButton}>
           {entry.undone ? "Changes undone" : "Undo changes"}
         </button>
       )}
     </article>
   );
-}
-
-/** The bit of markdown chat models use: bold, code, bullets, headings. Links and
- *  images stay plain text on purpose, since replies can echo untrusted notes. */
-function Markdown({ text }: { text: string }) {
-  return (
-    <div className="space-y-1.5 text-[13px] leading-relaxed text-[var(--ink-2)]">
-      {text
-        .split("\n")
-        .filter((l) => l.trim())
-        .map((line, i) => {
-          const item = line.match(/^(\s*)(?:[-*•]|(\d+)[.)])\s+(.*)$/);
-          if (item) {
-            return (
-              <p key={i} className={cn("flex gap-2", item[1].length > 1 && "pl-4")}>
-                <span className="shrink-0 text-[var(--ink-3)]">
-                  {item[2] ? `${item[2]}.` : "•"}
-                </span>
-                <span className="min-w-0 break-words">{inline(item[3])}</span>
-              </p>
-            );
-          }
-          const heading = line.match(/^#{1,6}\s+(.*)$/);
-          return (
-            <p
-              key={i}
-              className={cn("break-words", heading && "font-semibold text-[var(--ink-1)]")}
-            >
-              {inline(heading ? heading[1] : line)}
-            </p>
-          );
-        })}
-    </div>
-  );
-}
-
-function inline(text: string) {
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map((part, i) => {
-    if (part.startsWith("**") && part.length > 4) {
-      return (
-        <strong key={i} className="font-semibold text-[var(--ink-1)]">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    if (part.startsWith("`") && part.length > 2) {
-      return (
-        <code key={i} className="rounded bg-[var(--pane-2)] px-1 font-mono text-[12px]">
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    return <Fragment key={i}>{part}</Fragment>;
-  });
 }

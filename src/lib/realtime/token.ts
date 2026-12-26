@@ -14,6 +14,8 @@ function getSecret(): Uint8Array {
 export type RealtimeTokenPayload = {
   userId: string;
   workspaceId: string;
+  /** Display name, signed so peers can't pick someone else's. */
+  name: string;
 };
 
 export async function signRealtimeToken(
@@ -22,6 +24,7 @@ export async function signRealtimeToken(
   return new SignJWT({
     userId: payload.userId,
     workspaceId: payload.workspaceId,
+    name: payload.name,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer(ISSUER)
@@ -45,5 +48,6 @@ export async function verifyRealtimeToken(
   if (!userId || !workspaceId) {
     throw new Error("Token missing userId or workspaceId");
   }
-  return { userId, workspaceId };
+  const name = typeof payload.name === "string" ? payload.name : "Member";
+  return { userId, workspaceId, name };
 }

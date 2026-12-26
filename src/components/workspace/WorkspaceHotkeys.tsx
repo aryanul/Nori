@@ -87,6 +87,8 @@ export function WorkspaceHotkeys({ onUndo, onRedo }: Props) {
         } else if (state.generateTarget) {
           state.setGenerateTarget(null);
         } else {
+          // In zen mode the first Esc clears a selection, the next one leaves.
+          if (state.zenMode && state.selectedNodeIds.length === 0) state.setZenMode(false);
           clearSelection();
           setActiveTool("select");
         }
@@ -101,6 +103,13 @@ export function WorkspaceHotkeys({ onUndo, onRedo }: Props) {
           state.openThreadFor(state.selectedNodeIds[0]);
           return;
         }
+      }
+
+      if (!cmd && !e.altKey && !e.shiftKey && (e.key === "z" || e.key === "Z")) {
+        const state = useCanvasStore.getState();
+        e.preventDefault();
+        state.setZenMode(!state.zenMode);
+        return;
       }
 
       // Tool switching — bare letters, no modifiers.

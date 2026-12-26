@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Loads its optional providers by name at runtime, which bundling breaks.
+  serverExternalPackages: ["mem0ai"],
 };
 
 export default nextConfig;

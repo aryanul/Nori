@@ -2,13 +2,18 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 
 import mongoose from "mongoose";
-import { Server } from "@hocuspocus/server";
+import { Server, type Connection as SyncConnection } from "@hocuspocus/server";
+import type * as Y from "yjs";
 import { connectDB } from "@/lib/mongoose";
 import { Workspace } from "@/lib/models/workspace";
 import { NodeModel } from "@/lib/models/node";
 import { ConnectionModel } from "@/lib/models/connection";
 import { ThreadModel } from "@/lib/models/thread";
 import { ActivityModel } from "@/lib/models/activity";
+import { CopilotEntryModel } from "@/lib/models/copilot-entry";
+import { CopilotQueue, type Peer } from "@/lib/copilot/queue";
+import type { ChatEntry } from "@/lib/copilot/protocol";
+import { identityFor } from "@/lib/realtime/identity";
 import { verifyRealtimeToken } from "@/lib/realtime/token";
 import {
   userCanAccessWorkspace,
@@ -28,6 +33,27 @@ const PORT = Number(
   process.env.PORT ?? process.env.HOCUSPOCUS_PORT ?? 1234,
 );
 
+type SyncContext = { userId: string; name: string };
+
+const queues = new WeakMap<Y.Doc, CopilotQueue>();
+
+function queueFor(doc: Y.Doc): CopilotQueue {
+  let queue = queues.get(doc);
+  if (!queue) queues.set(doc, (queue = new CopilotQueue(doc)));
+  return queue;
+}
+
+function peerFor(connection: SyncConnection<SyncContext>): Peer {
+  const { userId, name } = connection.context;
+  return {
+    ...identityFor({ id: userId, name }),
+    id: connection.socketId,
+    userId,
+    canEdit: !connection.readOnly,
+    send: (message) => connection.sendStateless(JSON.stringify(message)),
+  };
+}
+
 function isValidId(id: string): boolean {
   return mongoose.Types.ObjectId.isValid(id);
 }
@@ -38,7 +64,7 @@ const server = new Server({
   maxDebounce: 5000,
   quiet: false,
 
-  async onAuthenticate({ token, documentName }) {
+  async onAuthenticate({ token, documentName, connectionConfig }) {
     if (!token) {
       console.warn(
         `[Hocuspocus] auth rejected for ${documentName}: missing token`,
@@ -83,11 +109,26 @@ const server = new Server({
     }
 
     const canEdit = userCanEditWorkspace(ws, userObjectId);
+    // This flag is what makes the server refuse a viewer's edits; returning it
+    // from the hook only adds it to the context.
+    connectionConfig.readOnly = !canEdit;
     console.log(
       `[Hocuspocus] authed user ${payload.userId} → workspace ${documentName}` +
         (canEdit ? "" : " (view-only)"),
     );
-    return { userId: payload.userId, readOnly: !canEdit };
+    return { userId: payload.userId, name: payload.name };
+  },
+
+  async onStateless({ connection, document, payload }) {
+    queueFor(document).receive(peerFor(connection), payload);
+  },
+
+  async onDisconnect({ document, socketId }) {
+    queueFor(document).leave(socketId);
+  },
+
+  async beforeUnloadDocument({ document }) {
+    queues.get(document)?.dispose();
   },
 
   async onLoadDocument({ document, documentName }) {
@@ -104,7 +145,7 @@ const server = new Server({
       return;
     }
 
-    const [nodes, connections, threads, activities] = await Promise.all([
+    const [nodes, connections, threads, activities, chat] = await Promise.all([
       NodeModel.find({ workspaceId }).lean(),
       ConnectionModel.find({ workspaceId }).lean(),
       ThreadModel.find({ workspaceId }).lean(),
@@ -112,6 +153,7 @@ const server = new Server({
         .sort({ createdAt: -1 })
         .limit(ACTIVITY_CAP)
         .lean(),
+      CopilotEntryModel.find({ workspaceId }).lean(),
     ]);
 
     const nodesMap = document.getMap<CanvasNode>("nodes");
@@ -190,6 +232,10 @@ const server = new Server({
         }
       }
     });
+
+    queueFor(document).load(
+      chat.map(({ _id, workspaceId: _, ...e }) => ({ ...e, id: _id }) as ChatEntry),
+    );
 
     console.log(
       `[Hocuspocus] Loaded workspace ${documentName} — ${nodes.length} nodes, ${connections.length} connections, ${threads.length} threads, ${activities.length} activities`,
@@ -307,6 +353,23 @@ const server = new Server({
           targetLabel: a.targetLabel ?? null,
           targetNodeKind: a.targetNodeKind ?? null,
           createdAt: a.createdAt,
+        })),
+      );
+    }
+
+    const chat = queueFor(document).entries();
+    await CopilotEntryModel.deleteMany({
+      workspaceId,
+      _id: { $nin: chat.map((e) => e.id) },
+    });
+    if (chat.length) {
+      await CopilotEntryModel.bulkWrite(
+        chat.map(({ id, ...e }) => ({
+          replaceOne: {
+            filter: { _id: id },
+            replacement: { ...e, _id: id, workspaceId },
+            upsert: true,
+          },
         })),
       );
     }

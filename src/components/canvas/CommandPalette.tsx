@@ -181,6 +181,17 @@ export function CommandPalette({ onUndo, onRedo }: Props) {
         },
       },
       {
+        id: "view-zen",
+        group: "View",
+        label: "Zen mode",
+        shortcut: ["Z"],
+        run: () => {
+          setOpen(false);
+          const state = useCanvasStore.getState();
+          state.setZenMode(!state.zenMode);
+        },
+      },
+      {
         id: "view-shortcuts",
         group: "View",
         label: "Show keyboard shortcuts",
